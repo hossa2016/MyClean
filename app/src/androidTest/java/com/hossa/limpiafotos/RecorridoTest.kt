@@ -2,6 +2,9 @@ package com.hossa.limpiafotos
 
 import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.StaleObjectException
@@ -28,6 +31,7 @@ class RecorridoTest {
     private fun tocar(texto: String, espera: Long = 4000): Boolean {
         repeat(3) {
             try {
+                frescos()
                 val o = d.wait(Until.findObject(By.textStartsWith(texto)), espera)
                 if (o != null) {
                     o.click()
@@ -215,6 +219,7 @@ class RecorridoTest {
             tocar("vertical")
             foto("30_marcados")
             // Por posición, como un dedo de verdad.
+            frescos()
             anotar("botón comprimir en el árbol: ${d.hasObject(By.textStartsWith("Comprimir 2"))}")
             d.click(d.displayWidth / 2, d.displayHeight * 92 / 100)
             Thread.sleep(2500)
@@ -253,10 +258,12 @@ class RecorridoTest {
             permitir()
             anotar("tras esconder: ${d.wait(Until.hasObject(By.textStartsWith("2 fotos")), 8000)}")
             // Al salir de la app se tiene que cerrar sola.
+            anotar("antes de salir, cerrada: ${cerrada()}")
             d.pressHome()
             Thread.sleep(1500)
+            anotar("fuera de la app, cerrada: ${cerrada()}")
             ir(Pantalla.Privada)
-            anotar("vuelve a pedir huella: ${d.hasObject(By.text("Abrir"))}")
+            anotar("al volver, cerrada: ${cerrada()}; botón Abrir a la vista: ${d.hasObject(By.text("Abrir"))}")
             tocar("Abrir")
             Thread.sleep(2500)
             pin()
@@ -274,6 +281,23 @@ class RecorridoTest {
             foto("60_inicio_final")
         }
         File(dir, "fallos.txt").writeText(fallos.joinToString("\n").ifEmpty { "ninguno" })
+    }
+
+    /** Le pregunta a la app misma, sin depender de lo que se lee en pantalla. */
+    private fun cerrada(): Boolean? {
+        var r: Boolean? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val a = Stage.entries.flatMap { ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(it) }
+                .filterIsInstance<MainActivity>().lastOrNull()
+            r = a?.let { ViewModelProvider(it)[Modelo::class.java].escondidas == null }
+        }
+        frescos()
+        return r
+    }
+
+    /** UiAutomator guarda copias viejas de la pantalla; esto las bota. */
+    private fun frescos() {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()
     }
 
     private fun anotar(t: String) = File(dir, "privada.txt").appendText(t + "\n")
