@@ -4,7 +4,7 @@ import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.Test
@@ -25,10 +25,37 @@ class RecorridoTest {
         d.takeScreenshot(File(dir, "$n.png"), 0.5f, 90)
     }
 
-    private fun tocar(texto: String, espera: Long = 5000): Boolean {
-        val o = d.wait(Until.findObject(By.textStartsWith(texto)), espera)
-        if (o == null) fallos += "no encontré «$texto»" else o.click()
-        return o != null
+    private fun tocar(texto: String, espera: Long = 4000): Boolean {
+        repeat(3) {
+            try {
+                val o = d.wait(Until.findObject(By.textStartsWith(texto)), espera)
+                if (o != null) {
+                    o.click()
+                    Thread.sleep(500)
+                    return true
+                }
+            } catch (e: StaleObjectException) {
+                Thread.sleep(500)
+            }
+        }
+        fallos += "no encontré «$texto»"
+        return false
+    }
+
+    /** Desde el inicio: baja poco a poco hasta ver la opción completa y la toca. */
+    private fun ir(texto: String) {
+        subir()
+        repeat(12) {
+            val o = d.findObjects(By.text(texto)).lastOrNull()
+            if (o != null && o.visibleBounds.bottom < d.displayHeight * 0.88) {
+                o.click()
+                Thread.sleep(700)
+                return
+            }
+            d.swipe(d.displayWidth / 2, d.displayHeight * 7 / 10, d.displayWidth / 2, d.displayHeight * 5 / 10, 30)
+            Thread.sleep(700)
+        }
+        fallos += "no llegué a «$texto»"
     }
 
     private fun paso(n: String, bloque: () -> Unit) = try {
@@ -71,8 +98,7 @@ class RecorridoTest {
         subir()
 
         for ((i, t) in listOf("Copias exactas", "Parecidas", "Videos", "Capturas").withIndex()) paso(t) {
-            // "Videos" también es una palabra de la leyenda del anillo: se toca la última.
-            d.wait(Until.findObjects(By.text(t)), 4000).last().click()
+            ir(t)
             foto("1${i}_$t".replace(' ', '_'))
             if (t == "Parecidas") {
                 tocar("Comparar")
@@ -84,17 +110,15 @@ class RecorridoTest {
             }
             inicio()
         }
-        d.swipe(d.displayWidth / 2, d.displayHeight * 3 / 4, d.displayWidth / 2, d.displayHeight / 2, 20)
         for (t in listOf("Borrosas", "Deslizar")) paso(t) {
-            tocar(t)
+            ir(t)
             foto("15_$t")
             inicio()
         }
         for ((i, t) in listOf(
             "WhatsApp", "Apps sin usar", "Archivos pesados", "Mapa de espacio", "Batería y datos",
         ).withIndex()) paso(t) {
-            bajar()
-            tocar(t)
+            ir(t)
             Thread.sleep(3500)
             foto("2${i}_$t".replace(' ', '_'))
             if (t == "Mapa de espacio") {
@@ -105,8 +129,7 @@ class RecorridoTest {
             inicio()
         }
         paso("comprimir") {
-            bajar()
-            tocar("Comprimir videos")
+            ir("Comprimir videos")
             foto("30_comprimir")
             tocar("720p")
             Thread.sleep(500)
@@ -124,9 +147,7 @@ class RecorridoTest {
             inicio()
         }
         paso("papelera") {
-            subir()
-            bajar()
-            tocar("Papelera")
+            ir("Papelera")
             foto("40_papelera")
             tocar("Todas")
             tocar("Borrar")
@@ -139,14 +160,12 @@ class RecorridoTest {
             inicio()
         }
         paso("historial") {
-            bajar()
-            tocar("Historial")
+            ir("Historial")
             foto("50_historial")
             inicio()
         }
         paso("recordatorio") {
-            bajar()
-            tocar("Recordatorio semanal")
+            ir("Recordatorio semanal")
             foto("51_recordatorio")
             Recordatorio.avisar(c, 1_500_000_000)
             d.openNotification()

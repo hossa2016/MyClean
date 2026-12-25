@@ -144,7 +144,7 @@ fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit) {
             Grupo("Liberar espacio") {
                 Fila("Comprimir videos", "Pesan menos sin borrarlos", ir(Pantalla.Comprimir))
                 Fila("WhatsApp", "Fotos, videos, audios y stickers", ir(Pantalla.WhatsApp))
-                Fila("Apps sin usar", "Las que llevas 30 días sin abrir", ir(Pantalla.SinUsar))
+                Fila("Apps sin usar", "Las que no abres hace 30 días", ir(Pantalla.SinUsar))
                 Fila("Archivos pesados", "Del más pesado al más liviano", ir(Pantalla.Archivos))
                 Fila("Papelera", cuenta(modelo.papelera, "", null), ir(Pantalla.Papelera), ultima = true)
             }

@@ -2,8 +2,13 @@ set -x
 PK=com.hossa.limpiafotos; mkdir -p salida
 adb shell cmd uimode night yes
 adb shell settings put system screen_off_timeout 1800000
-for d in DCIM Android/media Download; do adb shell mkdir -p /sdcard/$d; done
-adb push m/DCIM/. /sdcard/DCIM/ > /dev/null; adb push m/Android/media/. /sdcard/Android/media/ > /dev/null; adb push m/Download/. /sdcard/Download/ > /dev/null
+adb push m /data/local/tmp/ > /dev/null
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  sleep 6
+  adb shell 'cp -r /data/local/tmp/m/DCIM /data/local/tmp/m/Download /sdcard/ && mkdir -p /sdcard/Android/media && cp -r /data/local/tmp/m/Android/media/com.whatsapp /sdcard/Android/media/ && echo copiado' | grep copiado && break
+done
+adb shell rm -rf /data/local/tmp/m
+adb shell 'find /sdcard/DCIM /sdcard/Download /sdcard/Android/media -type f | wc -l'
 adb shell content call --uri content://media --method scan_volume --arg external_primary
 sleep 8
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
