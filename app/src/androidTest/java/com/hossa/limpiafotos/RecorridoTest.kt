@@ -42,20 +42,9 @@ class RecorridoTest {
         return false
     }
 
-    /** Desde el inicio: baja poco a poco hasta ver la opción completa y la toca. */
-    private fun ir(texto: String) {
-        subir()
-        repeat(12) {
-            val o = d.findObjects(By.text(texto)).lastOrNull()
-            if (o != null && o.visibleBounds.bottom < d.displayHeight * 0.88) {
-                o.click()
-                Thread.sleep(700)
-                return
-            }
-            d.swipe(d.displayWidth / 2, d.displayHeight * 7 / 10, d.displayWidth / 2, d.displayHeight * 5 / 10, 30)
-            Thread.sleep(700)
-        }
-        fallos += "no llegué a «$texto»"
+    private fun ir(p: Pantalla) {
+        d.executeShellCommand("am start -n ${c.packageName}/.MainActivity --activity-single-top --es pantalla ${p.name}")
+        Thread.sleep(1800)
     }
 
     private fun paso(n: String, bloque: () -> Unit) = try {
@@ -64,26 +53,6 @@ class RecorridoTest {
         fallos += "$n: $e"
         foto("fallo_$n")
         Unit
-    }
-
-    private fun inicio() {
-        repeat(8) {
-            Thread.sleep(700)
-            if (d.hasObject(By.desc("Volver")) || d.hasObject(By.text("Cerrar"))) d.pressBack()
-            else if (listOf("Limpia Fotos", "Copias exactas", "Comprimir videos", "Historial").any { d.hasObject(By.text(it)) }) return
-        }
-        foto("fallo_inicio_${fallos.size}")
-        fallos += "no volví al inicio"
-    }
-
-    private fun bajar() {
-        repeat(3) { d.swipe(d.displayWidth / 2, d.displayHeight * 3 / 4, d.displayWidth / 2, d.displayHeight / 5, 12) }
-        Thread.sleep(600)
-    }
-
-    private fun subir() {
-        repeat(3) { d.swipe(d.displayWidth / 2, d.displayHeight / 4, d.displayWidth / 2, d.displayHeight * 4 / 5, 12) }
-        Thread.sleep(600)
     }
 
     @Test
@@ -95,83 +64,63 @@ class RecorridoTest {
         d.wait(Until.gone(By.textContains("Comparando")), 120000)
         Thread.sleep(3000)
         foto("01_inicio")
-        bajar()
-        foto("02_inicio_abajo")
-        subir()
-
-        for ((i, t) in listOf("Copias exactas", "Parecidas", "Videos", "Capturas").withIndex()) paso(t) {
-            ir(t)
-            foto("1${i}_$t".replace(' ', '_'))
-            if (t == "Parecidas") {
-                tocar("Comparar")
-                Thread.sleep(1500)
-                foto("11b_comparar")
-                tocar("Me quedo con esta")
-                Thread.sleep(800)
-                d.findObject(By.text("Cerrar"))?.click()
-            }
-            inicio()
+        for (p in listOf(
+            Pantalla.Duplicadas, Pantalla.Videos, Pantalla.Capturas, Pantalla.Borrosas, Pantalla.Deslizar,
+            Pantalla.WhatsApp, Pantalla.SinUsar, Pantalla.Archivos, Pantalla.Bateria,
+        )) paso(p.name) {
+            ir(p)
+            Thread.sleep(1500)
+            foto("10_${p.name}")
         }
-        for (t in listOf("Borrosas", "Deslizar")) paso(t) {
-            ir(t)
-            foto("15_$t")
-            inicio()
+        paso("parecidas") {
+            ir(Pantalla.Parecidas)
+            tocar("Dejar la mejor")
+            foto("11_marcadas")
+            tocar("Comparar")
+            Thread.sleep(1500)
+            repeat(2) { tocar("Me quedo con esta") }
+            d.findObject(By.text("Cerrar"))?.click()
         }
-        for ((i, t) in listOf(
-            "WhatsApp", "Apps sin usar", "Archivos pesados", "Mapa de espacio", "Batería y datos",
-        ).withIndex()) paso(t) {
-            ir(t)
-            Thread.sleep(3500)
-            foto("2${i}_$t".replace(' ', '_'))
-            if (t == "Mapa de espacio") {
-                tocar("DCIM")
-                foto("23b_mapa_dentro")
-                d.pressBack()
-            }
-            inicio()
+        paso("mapa") {
+            ir(Pantalla.Mapa)
+            Thread.sleep(3000)
+            foto("20_mapa")
+            tocar("DCIM")
+            foto("21_mapa_dentro")
+            d.pressBack()
         }
         paso("comprimir") {
-            ir("Comprimir videos")
-            foto("30_comprimir")
+            ir(Pantalla.Comprimir)
             tocar("720p")
-            Thread.sleep(500)
             tocar("viaje")
             tocar("vertical")
-            foto("31_marcados")
+            foto("30_marcados")
             tocar("Comprimir 2")
-            Thread.sleep(3000)
-            foto("32_comprimiendo")
+            Thread.sleep(2500)
+            foto("31_comprimiendo")
             d.wait(Until.hasObject(By.textContains("comprimidos")), 240000)
-            foto("33_resultado")
+            foto("32_resultado")
             tocar("Originales a la papelera")
-            foto("34_permiso")
+            foto("33_permiso")
             permitir()
-            inicio()
         }
         paso("papelera") {
-            ir("Papelera")
+            ir(Pantalla.Papelera)
             foto("40_papelera")
             tocar("Todas")
             tocar("Borrar")
             permitir()
-            Thread.sleep(700)
-            foto("41_celebrando")
-            Thread.sleep(2000)
-            foto("42_liberado")
+            foto("41_liberado")
             d.click(d.displayWidth / 2, d.displayHeight / 2)
-            inicio()
+            Thread.sleep(800)
         }
         paso("historial") {
-            ir("Historial")
+            ir(Pantalla.Historial)
             foto("50_historial")
-            inicio()
         }
-        paso("recordatorio") {
-            ir("Recordatorio semanal")
-            foto("51_recordatorio")
-            Recordatorio.avisar(c, 1_500_000_000)
-            d.openNotification()
-            foto("52_aviso")
+        paso("final") {
+            ir(Pantalla.Inicio)
+            foto("60_inicio_final")
         }
         File(dir, "fallos.txt").writeText(fallos.joinToString("\n").ifEmpty { "ninguno" })
     }

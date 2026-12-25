@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) abrirPantalla(intent)
         setContent {
             Tema {
                 if (acceso == Acceso.Ninguno) {
@@ -55,6 +56,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        abrirPantalla(intent)
+    }
+
+    /** Permite abrir una sección directamente, sin pasar por el inicio. */
+    private fun abrirPantalla(intent: Intent) {
+        val nombre = intent.getStringExtra("pantalla") ?: return
+        Pantalla.entries.firstOrNull { it.name == nombre }?.let { modelo.pantalla = it }
     }
 
     override fun onResume() {
