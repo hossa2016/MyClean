@@ -1,0 +1,233 @@
+package com.hossa.limpiafotos
+
+import android.app.Application
+import android.content.ContentValues
+import android.media.MediaCodecList
+import android.media.MediaMetadataRetriever
+import android.os.StatFs
+import android.provider.MediaStore
+import androidx.annotation.OptIn
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.Presentation
+import androidx.media3.transformer.Composition
+import androidx.media3.transformer.DefaultEncoderFactory
+import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.EditedMediaItemSequence
+import androidx.media3.transformer.Effects
+import androidx.media3.transformer.ExportException
+import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.ProgressHolder
+import androidx.media3.transformer.Transformer
+import androidx.media3.transformer.VideoEncoderSettings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlin.math.abs
+import kotlin.math.min
+
+enum class Calidad(val texto: String, val lado: Int, val bits: Long) {
+    Alta("1080p · casi igual", 1080, 5_000_000),
+    Media("720p · más ahorro", 720, 2_500_000),
+}
+
+class Comprimido(val original: Medio, val nuevoPeso: Long, val error: String?)
+
+@OptIn(UnstableApi::class)
+class Compresor(private val app: Application, private val alcance: CoroutineScope) {
+    private val resolver = app.contentResolver
+    private var tarea: Job? = null
+
+    var actual by mutableStateOf<Medio?>(null)
+        private set
+    var numero by mutableStateOf(0)
+        private set
+    var cuantos by mutableStateOf(0)
+        private set
+    var avance by mutableStateOf(0f)
+        private set
+    var resultados by mutableStateOf<List<Comprimido>>(emptyList())
+        private set
+
+    private val hevc: Boolean by lazy {
+        MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { c ->
+            c.isEncoder && c.isHardwareAccelerated && MimeTypes.VIDEO_H265 in c.supportedTypes
+        }
+    }
+
+    private fun tasa(m: Medio, c: Calidad): Long {
+        val origen = if (m.duracion > 0) m.peso * 8000 / m.duracion else Long.MAX_VALUE
+        val deseada = if (hevc) c.bits else c.bits * 8 / 5
+        return min(deseada, origen * 6 / 10).coerceAtLeast(300_000)
+    }
+
+    /** Peso aproximado del resultado; incluye 160 kbps de audio. */
+    fun estimar(m: Medio, c: Calidad): Long = min(m.peso, (tasa(m, c) + 160_000) * m.duracion / 8000)
+
+    fun empezar(lista: List<Medio>, c: Calidad, alTerminar: suspend (List<Comprimido>) -> Unit) {
+        if (tarea?.isActive == true) return
+        resultados = emptyList()
+        cuantos = lista.size
+        tarea = alcance.launch {
+            try {
+                lista.forEachIndexed { i, m ->
+                    numero = i + 1
+                    avance = 0f
+                    actual = m
+                    val r = try {
+                        Comprimido(m, uno(m, c), null)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Comprimido(m, 0, e.message ?: "No se pudo comprimir")
+                    }
+                    resultados = resultados + r
+                }
+            } finally {
+                actual = null
+                temporal().delete()
+            }
+            alTerminar(resultados)
+        }
+    }
+
+    fun cancelar() {
+        tarea?.cancel()
+    }
+
+    fun limpiarResultados() {
+        resultados = emptyList()
+    }
+
+    private fun temporal() = File(app.cacheDir, "comprimiendo.mp4")
+
+    private fun datos(poner: (MediaMetadataRetriever) -> Unit): Triple<Int, Int, Long> {
+        val r = MediaMetadataRetriever()
+        try {
+            poner(r)
+            fun n(k: Int) = r.extractMetadata(k)?.toLongOrNull() ?: 0L
+            val w = n(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH).toInt()
+            val h = n(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT).toInt()
+            val girado = n(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) % 180 != 0L
+            val dur = n(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            return if (girado) Triple(h, w, dur) else Triple(w, h, dur)
+        } finally {
+            r.release()
+        }
+    }
+
+    private suspend fun uno(m: Medio, c: Calidad): Long {
+        val salida = temporal()
+        val (w, h, dur) = withContext(Dispatchers.IO) {
+            salida.delete()
+            datos { it.setDataSource(app, m.uri) }
+        }
+        check(w > 0 && h > 0 && dur > 0) { "No pude leer el video" }
+        val libre = StatFs(app.cacheDir.path).availableBytes
+        check(libre > estimar(m, c) * 2 + 200_000_000) { "No hay espacio libre suficiente" }
+
+        // El límite es sobre el lado corto, para que un video vertical no quede diminuto.
+        val corto = min(w, h)
+        val alto = if (corto > c.lado) (h.toLong() * c.lado / corto).toInt() / 2 * 2 else 0
+        exportar(m, salida, alto, tasa(m, c).toInt())
+
+        return withContext(Dispatchers.IO) {
+            val peso = salida.length()
+            val (_, _, nuevaDur) = datos { it.setDataSource(salida.path) }
+            check(abs(nuevaDur - dur) <= maxOf(1500L, dur / 50)) { "El resultado quedó incompleto" }
+            check(peso < m.peso * 9 / 10) { "Ya estaba bien comprimido" }
+            FechaMp4.poner(salida, m.momento)
+            guardar(m, salida, c)
+            peso
+        }
+    }
+
+    private suspend fun exportar(m: Medio, salida: File, alto: Int, bits: Int) = withContext(Dispatchers.Main) {
+        val efectos = if (alto > 0) listOf(Presentation.createForHeight(alto)) else emptyList()
+        val item = EditedMediaItem.Builder(MediaItem.fromUri(m.uri))
+            .setEffects(Effects(emptyList(), efectos))
+            .build()
+        val composicion = Composition.Builder(EditedMediaItemSequence(item))
+            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+            .build()
+        var transformador: Transformer? = null
+        val vigia = launch {
+            val p = ProgressHolder()
+            while (true) {
+                delay(250)
+                if (transformador?.getProgress(p) == Transformer.PROGRESS_STATE_AVAILABLE) avance = p.progress / 100f
+            }
+        }
+        try {
+            suspendCancellableCoroutine { espera ->
+                val t = Transformer.Builder(app)
+                    .setVideoMimeType(if (hevc) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264)
+                    .setEncoderFactory(
+                        DefaultEncoderFactory.Builder(app)
+                            .setRequestedVideoEncoderSettings(
+                                VideoEncoderSettings.Builder().setBitrate(bits).build(),
+                            )
+                            .build(),
+                    )
+                    .addListener(object : Transformer.Listener {
+                        override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            if (espera.isActive) espera.resume(Unit)
+                        }
+
+                        override fun onError(
+                            composition: Composition,
+                            exportResult: ExportResult,
+                            exportException: ExportException,
+                        ) {
+                            if (espera.isActive) {
+                                espera.resumeWithException(
+                                    IllegalStateException("Este video no se pudo convertir (${exportException.errorCodeName})"),
+                                )
+                            }
+                        }
+                    })
+                    .build()
+                transformador = t
+                t.start(composicion, salida.path)
+            }
+        } finally {
+            vigia.cancel()
+            // Tras terminar bien no hace nada; si se canceló, detiene la conversión.
+            transformador?.cancel()
+        }
+    }
+
+    private fun guardar(m: Medio, archivo: File, c: Calidad) {
+        val base = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val carpeta = m.carpeta.takeIf { p -> listOf("DCIM/", "Movies/", "Pictures/").any { p.startsWith(it) } }
+        val valores = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "${m.nombre.substringBeforeLast('.')}_${c.lado}p.mp4")
+            put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, carpeta ?: "Movies/Limpia Fotos/")
+            put(MediaStore.MediaColumns.DATE_TAKEN, m.momento)
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = checkNotNull(resolver.insert(base, valores)) { "No pude guardar el resultado" }
+        try {
+            checkNotNull(resolver.openOutputStream(uri)) { "No pude guardar el resultado" }
+                .use { s -> archivo.inputStream().use { it.copyTo(s, 1 shl 18) } }
+            val listo = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            check(resolver.update(uri, listo, null, null) == 1) { "No pude guardar el resultado" }
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
+        }
+    }
+}

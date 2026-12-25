@@ -1,0 +1,30 @@
+import os, random, subprocess, urllib.request
+from PIL import Image, ImageFilter, ImageEnhance, ImageDraw
+os.makedirs('m/DCIM/Camera', exist_ok=True); os.makedirs('m/DCIM/Screenshots', exist_ok=True)
+W='m/Android/media/com.whatsapp/WhatsApp/Media/'
+for d in ['WhatsApp Images/Sent','WhatsApp Video','WhatsApp Voice Notes/202612','WhatsApp Stickers','WhatsApp Documents']: os.makedirs(W+d, exist_ok=True)
+os.makedirs('m/Download', exist_ok=True)
+C='m/DCIM/Camera/'
+for i in range(1, 25):
+    p = f'{C}foto{i:02}.jpg'
+    urllib.request.urlretrieve(f'https://picsum.photos/id/{i*7+3}/1600/1200', p) if i not in (13,) else None
+    if not os.path.exists(p): continue
+    im = Image.open(p).convert('RGB')
+    if i in (2, 5, 9, 14): im.filter(ImageFilter.GaussianBlur(9)).save(f'{C}borrosa{i:02}.jpg', quality=90)
+    if i in (3, 7, 11):
+        for k in (1, 2): ImageEnhance.Brightness(im.crop((8*k, 6*k, 1600-4*k, 1200-3*k))).enhance(1+.04*k).save(f'{C}foto{i:02}_rafaga{k}.jpg', quality=88)
+    if i in (4, 8): open(f'{C}foto{i:02}_copia.jpg', 'wb').write(open(p, 'rb').read())
+    if i < 6: im.resize((800, 600)).save(f'{W}WhatsApp Images/IMG-{i}-WA.jpg')
+    if i < 3: im.resize((512, 512)).save(f'{W}WhatsApp Stickers/STK-{i}.webp')
+for i in range(5):
+    s = Image.new('RGB', (1080, 2400), (240, 242, 245)); d = ImageDraw.Draw(s)
+    for y in range(12): d.rounded_rectangle((60+300*(y%2), 200+y*170, 760+280*(y%2), 330+y*170), 30, fill=(random.randint(80,220),)*3)
+    s.save(f'm/DCIM/Screenshots/Screenshot_2026010{i+1}.png')
+ff = lambda *a: subprocess.run(['ffmpeg','-loglevel','error','-y',*a], check=True)
+ff('-f','lavfi','-i','testsrc2=s=1920x1080:r=30:d=8','-f','lavfi','-i','sine=440:d=8','-c:v','libx264','-b:v','24M','-minrate','24M','-maxrate','24M','-bufsize','24M','-pix_fmt','yuv420p','-c:a','aac', C+'viaje.mp4')
+ff('-f','lavfi','-i','testsrc2=s=1080x1920:r=30:d=6','-c:v','libx264','-b:v','20M','-minrate','20M','-maxrate','20M','-bufsize','20M','-pix_fmt','yuv420p', C+'vertical.mp4')
+ff('-i', C+'viaje.mp4','-t','4','-s','640x360','-b:v','1M', W+'WhatsApp Video/VID-1-WA.mp4')
+open(W+'WhatsApp Voice Notes/202612/PTT-1.opus','wb').write(os.urandom(400000))
+open(W+'WhatsApp Documents/contrato.pdf','wb').write(os.urandom(900000))
+open('m/Download/instalador.apk','wb').write(os.urandom(30_000_000))
+open('m/Download/viejo.zip','wb').write(os.urandom(12_000_000))

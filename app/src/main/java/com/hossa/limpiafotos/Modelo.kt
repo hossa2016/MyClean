@@ -20,7 +20,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Pantalla { Inicio, Duplicadas, Parecidas, Capturas, Videos, Deslizar, Papelera, Archivos, Bateria }
+enum class Pantalla {
+    Inicio, Duplicadas, Parecidas, Borrosas, Capturas, Videos, Deslizar, Comprimir,
+    Papelera, Archivos, WhatsApp, Mapa, SinUsar, Bateria, Historial,
+}
 
 enum class Orden(val texto: String) {
     Recientes("Recientes"), Antiguas("Antiguas"), Pesadas("Pesadas"), Azar("Al azar")
@@ -35,6 +38,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     private val resolver = app.contentResolver
     private val ajustes = app.getSharedPreferences("limpia", Context.MODE_PRIVATE)
     private val cache = CacheHuellas(app)
+    val compresor = Compresor(app, viewModelScope)
 
     var pantalla by mutableStateOf(Pantalla.Inicio)
     var cargado by mutableStateOf(false)
@@ -46,6 +50,10 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     var duplicadas by mutableStateOf<List<List<Medio>>>(emptyList())
         private set
     var parecidas by mutableStateOf<List<List<Medio>>>(emptyList())
+        private set
+
+    /** De la más borrosa a la menos. */
+    var borrosas by mutableStateOf<List<Medio>>(emptyList())
         private set
 
     /** null = no se está analizando; si no, avance de 0 a 1. */
@@ -61,6 +69,21 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     var espacioLibre by mutableStateOf(0L)
         private set
     var mensaje by mutableStateOf<String?>(null)
+
+    /** Bytes de la última limpieza, para la animación; null = nada que mostrar. */
+    var liberado by mutableStateOf<Long?>(null)
+
+    /** Mes («2026-12») a bytes liberados. */
+    var historialMeses by mutableStateOf(
+        ajustes.getString("meses", "").orEmpty().split(',').mapNotNull { t ->
+            val p = t.split('=')
+            p.getOrNull(1)?.toLongOrNull()?.let { p[0] to it }
+        }.toMap(),
+    )
+        private set
+    var recordar by mutableStateOf(ajustes.getBoolean("recordar", false))
+        private set
+    private var borradoEnTandas = 0L
 
     // Modo deslizar
     var orden by mutableStateOf(Orden.Recientes)
@@ -120,6 +143,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         val vivos = medios.mapTo(HashSet()) { it.id }
         val enPapelera = papelera.mapTo(HashSet()) { it.id }
         duplicadas = duplicadas.map { g -> g.filter { it.id in vivos } }.filter { it.size > 1 }
+        borrosas = borrosas.filter { it.id in vivos }
         parecidas = parecidas.map { g -> g.filter { it.id in vivos } }.filter { it.size > 1 }
         val exactas = duplicadas.flatten().mapTo(HashSet()) { it.id }
         marcadas = marcadas.mapValues { (p, ids) ->
@@ -151,6 +175,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                 // De cada copia exacta solo se compara una, para no repetir grupos.
                 val sobrantes = grupos.flatMap { it.drop(1) }.mapTo(HashSet()) { it.id }
                 val fotos = lista.filter { !it.esVideo && !it.esCaptura && it.id !in sobrantes }
+                ajustes.edit().putLong("copias", grupos.sumOf { g -> g.drop(1).sumOf { it.peso } }).apply()
                 val huellas = withContext(Dispatchers.IO) {
                     calcularHuellas(fotos) { avance = 0.2f + it * 0.75f }
                 }
@@ -159,6 +184,8 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                 parecidas = ids
                     .map { g -> g.mapNotNull { porId[it] }.sortedWith(mejorPrimero) }
                     .sortedByDescending { g -> g.maxOf { it.momento } }
+                borrosas = huellas.filter { it.nitidez < LIMITE_BORROSA }
+                    .sortedBy { it.nitidez }.mapNotNull { porId[it.id] }
                 yaAnalizadas = lista.mapTo(HashSet()) { it.id }
                 analizado = true
                 podar()
@@ -214,6 +241,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     fun criterio(p: Pantalla): Criterio = criterios[p] ?: when (p) {
         Pantalla.Capturas -> Criterio.Antiguas
         Pantalla.Parecidas -> Criterio.Recientes
+        Pantalla.Borrosas -> Criterio.Borrosas
         else -> Criterio.Pesadas
     }
 
@@ -244,6 +272,9 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     fun marcarTodas(p: Pantalla, lista: List<Medio>) = marcar(p, lista.mapTo(HashSet()) { it.id })
 
     fun desmarcarTodas(p: Pantalla) = marcar(p, emptySet())
+
+    fun marcarPerdedoras(ids: Set<Long>, ganadora: Long) =
+        marcar(Pantalla.Parecidas, marcadasEn(Pantalla.Parecidas) + ids - ganadora)
 
     fun marcarMenosLaMejor(grupo: List<Medio>) {
         val ids = marcadasEn(Pantalla.Parecidas) - grupo.first().id
@@ -304,6 +335,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                 return@launch
             }
             tandas.clear()
+            borradoEnTandas = 0
             elegidas.chunked(500).forEach { tandas.add(Tanda(accion, it)) }
             siguiente(lanzar)
         }
@@ -334,17 +366,67 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         enCurso = null
         if (!aceptada || t == null) {
             tandas.clear()
+            celebrarTandas()
             return
         }
         viewModelScope.launch {
+            if (t.accion == Accion.Borrar) borradoEnTandas += t.medios.sumOf { it.peso - ahorroPendiente(it) }
             refrescar()
             mensaje = when (t.accion) {
                 Accion.Papelera -> "${t.medios.size} en la papelera. Vacíala para liberar el espacio."
                 Accion.Restaurar -> "${t.medios.size} restauradas"
-                Accion.Borrar -> "${t.medios.size} borradas para siempre"
+                Accion.Borrar -> null
             }
             siguiente(lanzar)
-            if (t.accion == Accion.Restaurar && enCurso == null) analizar()
+            if (enCurso == null) {
+                celebrarTandas()
+                if (t.accion == Accion.Restaurar) analizar()
+            }
         }
+    }
+
+    private fun celebrarTandas() {
+        if (borradoEnTandas > 0) anotarLiberado(borradoEnTandas)
+        borradoEnTandas = 0
+    }
+
+    // ---------- Historial, compresión y recordatorio ----------
+
+    fun anotarLiberado(bytes: Long) {
+        if (bytes <= 0) return
+        val mes = java.time.YearMonth.now().toString()
+        historialMeses = historialMeses + (mes to (historialMeses[mes] ?: 0L) + bytes)
+        ajustes.edit()
+            .putString("meses", historialMeses.entries.joinToString(",") { "${it.key}=${it.value}" })
+            .apply()
+        liberado = bytes
+    }
+
+    /** Lo que ocupa la versión comprimida se descuenta al borrar el original. */
+    private fun ahorroPendiente(m: Medio): Long {
+        val clave = "comprimido_${m.id}"
+        val nuevo = ajustes.getLong(clave, 0)
+        if (nuevo > 0) ajustes.edit().remove(clave).apply()
+        return nuevo
+    }
+
+    /** Al terminar deja marcados solo los originales que ya tienen su versión liviana. */
+    fun comprimir(lista: List<Medio>, calidad: Calidad) = compresor.empezar(lista, calidad) { r ->
+        val buenos = r.filter { it.error == null }
+        ajustes.edit().apply {
+            buenos.forEach { putLong("comprimido_${it.original.id}", it.nuevoPeso) }
+        }.apply()
+        refrescar()
+        marcar(Pantalla.Comprimir, buenos.mapTo(HashSet()) { it.original.id })
+    }
+
+    fun cambiarRecordatorio(si: Boolean) {
+        recordar = si
+        ajustes.edit().putBoolean("recordar", si).apply()
+        Recordatorio.activar(getApplication(), si)
+    }
+
+    companion object {
+        const val LIMITE_BORROSA = 45
     }
 }

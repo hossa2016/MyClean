@@ -4,6 +4,8 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
@@ -16,6 +18,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.max
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 
@@ -52,7 +55,8 @@ enum class Criterio(val texto: String) {
     Recientes("Fecha: reciente primero"),
     Antiguas("Fecha: antigua primero"),
     Nombre("Nombre: de la A a la Z"),
-    Duracion("Duración: larga primero");
+    Duracion("Duración: larga primero"),
+    Borrosas("Más borrosa primero");
 
     fun ordenar(lista: List<Medio>): List<Medio> = when (this) {
         Pesadas -> lista.sortedByDescending { it.peso }
@@ -61,6 +65,7 @@ enum class Criterio(val texto: String) {
         Antiguas -> lista.sortedBy { it.momento }
         Nombre -> lista.sortedBy { it.nombre.lowercase() }
         Duracion -> lista.sortedByDescending { it.duracion }
+        Borrosas -> lista
     }
 
     /** Ordena los grupos entre sí; dentro de cada uno la sugerida sigue de primera. */
@@ -148,7 +153,7 @@ object Biblioteca {
     }
 
     fun huella(resolver: ContentResolver, m: Medio): Huella? = try {
-        val original = resolver.loadThumbnail(m.uri, Size(128, 128), null)
+        val original = resolver.loadThumbnail(m.uri, Size(384, 384), null)
         val bmp = if (original.config == Bitmap.Config.HARDWARE) {
             original.copy(Bitmap.Config.ARGB_8888, false)
         } else {
@@ -157,6 +162,7 @@ object Biblioteca {
         val pixeles = IntArray(bmp.width * bmp.height)
         bmp.getPixels(pixeles, 0, bmp.width, 0, 0, bmp.width, bmp.height)
         Parecido.huella(m.id, m.momento, pixeles, bmp.width, bmp.height)
+            ?.copy(nitidez = Nitidez.medir(pixeles, bmp.width, bmp.height))
     } catch (e: Exception) {
         null
     }
@@ -175,11 +181,12 @@ class CacheHuellas(contexto: Context) {
         try {
             archivo.forEachLine { linea ->
                 val p = linea.split(' ')
-                val m = if (p.size == 6) porClave[p[0]] else null
+                val m = if (p.size == 7) porClave[p[0]] else null
                 if (m != null) {
                     mapa[m.id] = Huella(
                         m.id, m.momento, p[1].toLong(),
                         p[2].toInt(), p[3].toInt(), p[4].toInt(), p[5].toInt(),
+                        p[6].toInt(),
                     )
                 }
             }
@@ -196,7 +203,7 @@ class CacheHuellas(contexto: Context) {
             temporal.bufferedWriter().use { w ->
                 for (m in medios) {
                     val f = huellas[m.id] ?: continue
-                    w.write("${clave(m)} ${f.bits} ${f.rojo} ${f.verde} ${f.azul} ${f.contraste}\n")
+                    w.write("${clave(m)} ${f.bits} ${f.rojo} ${f.verde} ${f.azul} ${f.contraste} ${f.nitidez}\n")
                 }
             }
             temporal.renameTo(archivo)
@@ -207,12 +214,49 @@ class CacheHuellas(contexto: Context) {
 }
 
 object Miniaturas {
+    /** Foto casi completa, para hacer zoom de verdad; los videos usan su miniatura. */
+    suspend fun grande(resolver: ContentResolver, m: Medio): ImageBitmap? = withContext(hilos) {
+        try {
+            if (m.esVideo) {
+                resolver.loadThumbnail(m.uri, Size(1440, 1440), null).asImageBitmap()
+            } else {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, m.uri)) { d, info, _ ->
+                    val mayor = max(info.size.width, info.size.height)
+                    if (mayor > 3000) d.setTargetSampleSize((mayor + 2999) / 3000)
+                }.asImageBitmap()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     private val hilos = Executors.newFixedThreadPool(4).asCoroutineDispatcher()
 
     private val cache = object : LruCache<String, Bitmap>(
         (Runtime.getRuntime().maxMemory() / 1024 / 5).toInt(),
     ) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024 + 1
+    }
+
+    suspend fun deArchivo(a: Archivo): ImageBitmap? {
+        val clave = "${a.ruta}:${a.fecha}"
+        cache.get(clave)?.let { return it.asImageBitmap() }
+        return withContext(hilos) {
+            try {
+                val f = File(a.ruta)
+                val lado = Size(160, 160)
+                val bmp = if (a.tipo == Tipo.Videos) ThumbnailUtils.createVideoThumbnail(f, lado, null)
+                else ThumbnailUtils.createImageThumbnail(f, lado, null)
+                cache.put(clave, bmp)
+                bmp.asImageBitmap()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        }
     }
 
     fun lista(m: Medio, lado: Int): ImageBitmap? =

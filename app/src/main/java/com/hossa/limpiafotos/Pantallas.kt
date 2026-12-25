@@ -61,6 +61,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -91,39 +92,7 @@ import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
-private val Claro = lightColorScheme(
-    primary = Color(0xFF0E6B5E),
-    onPrimary = Color.White,
-    background = Color(0xFFF6F7F3),
-    surface = Color(0xFFF6F7F3),
-    surfaceVariant = Color(0xFFE4E9E3),
-    onSurfaceVariant = Color(0xFF47514D),
-    error = Color(0xFFB8452A),
-    onError = Color.White,
-)
-
-private val Oscuro = darkColorScheme(
-    primary = Color(0xFF7CD0BE),
-    onPrimary = Color(0xFF00382F),
-    background = Color(0xFF0F1513),
-    surface = Color(0xFF0F1513),
-    surfaceVariant = Color(0xFF212A27),
-    onSurfaceVariant = Color(0xFFB6C2BC),
-    error = Color(0xFFFF9C7F),
-    onError = Color(0xFF55170A),
-)
-
-@Composable
-fun Tema(contenido: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Oscuro else Claro) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background, content = contenido)
-    }
-}
-
-@Composable
-private fun peso(bytes: Long): String = Formatter.formatShortFileSize(LocalContext.current, bytes)
-
-private fun List<Medio>.total() = sumOf { it.peso }
+fun List<Medio>.total() = sumOf { it.peso }
 
 // ---------- Permiso ----------
 
@@ -170,7 +139,7 @@ fun Aplicacion(
 
     // La pantalla no se apaga durante el análisis, porque Android lo pausaría.
     val vista = LocalView.current
-    val analizando = modelo.avance != null
+    val analizando = modelo.avance != null || modelo.compresor.actual != null
     DisposableEffect(analizando) {
         vista.keepScreenOn = analizando
         onDispose { vista.keepScreenOn = false }
@@ -190,6 +159,10 @@ fun Aplicacion(
             "La estrella es la de mejor resolución. Mantén presionada una foto para verla grande.",
             ejecutar,
         ) { ampliada = it }
+        Pantalla.Borrosas -> Cuadricula(
+            modelo, p, "Borrosas", modelo.borrosas,
+            "De la más borrosa a la menos. Puede equivocarse: mira antes de borrar. ", ejecutar,
+        ) { ampliada = it }
         Pantalla.Capturas -> {
             val lista = remember(modelo.medios) { modelo.medios.filter { it.esCaptura } }
             Cuadricula(modelo, p, "Capturas de pantalla", lista, "", ejecutar) {
@@ -205,13 +178,25 @@ fun Aplicacion(
             "Esto sigue ocupando espacio hasta que lo borres. ", ejecutar,
         ) { ampliada = it }
         Pantalla.Deslizar -> Deslizar(modelo, ejecutar)
+        Pantalla.Comprimir -> Comprimir(modelo, ejecutar)
+        Pantalla.Mapa -> Mapa { modelo.pantalla = Pantalla.Inicio }
+        Pantalla.SinUsar -> SinUsar { modelo.pantalla = Pantalla.Inicio }
+        Pantalla.Historial -> Historial(modelo)
+        Pantalla.WhatsApp -> Archivos(
+            Fuente.WhatsApp, modelo.criterio(p), { modelo.ordenarPor(p, it) }, modelo::anotarLiberado, modelo::recargar,
+        ) { modelo.pantalla = Pantalla.Inicio }
         Pantalla.Archivos -> Archivos(
-            modelo.criterio(p), { modelo.ordenarPor(p, it) }, { modelo.recargar() },
+            Fuente.Telefono,
+            modelo.criterio(p), { modelo.ordenarPor(p, it) }, modelo::anotarLiberado, modelo::recargar,
         ) { modelo.pantalla = Pantalla.Inicio }
         Pantalla.Bateria -> Bateria { modelo.pantalla = Pantalla.Inicio }
     }
 
     ampliada?.let { m -> Ampliada(m) { ampliada = null } }
+    modelo.liberado?.let { b ->
+        BackHandler { modelo.liberado = null }
+        Celebracion(b) { modelo.liberado = null }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -224,8 +209,11 @@ fun Marco(
     contenido: @Composable (PaddingValues) -> Unit,
 ) {
     Scaffold(
+        containerColor = Color.Transparent,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 title = { Text(titulo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = volver) {
@@ -240,127 +228,10 @@ fun Marco(
     )
 }
 
-// ---------- Inicio ----------
-
-@Composable
-private fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit) {
-    val capturas = remember(modelo.medios) { modelo.medios.filter { it.esCaptura } }
-    val videos = remember(modelo.medios) { modelo.medios.filter { it.esVideo } }
-    val porRevisar = remember(modelo.medios, modelo.conservadas, modelo.marcadas) { modelo.cola().size }
-    val avance = modelo.avance
-
-    LazyColumn(
-        Modifier.fillMaxSize().safeDrawingPadding(),
-        contentPadding = PaddingValues(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
-            Text("Limpia Fotos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(16.dp))
-            Text(
-                "${peso(modelo.espacioLibre)} libres",
-                style = MaterialTheme.typography.displaySmall,
-                fontWeight = FontWeight.Bold,
-            )
-            Text("de ${peso(modelo.espacioTotal)}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(12.dp))
-            LinearProgressIndicator(
-                progress = {
-                    if (modelo.espacioTotal > 0) 1f - modelo.espacioLibre.toFloat() / modelo.espacioTotal else 0f
-                },
-                modifier = Modifier.fillMaxWidth().height(8.dp),
-            )
-            Spacer(Modifier.height(12.dp))
-        }
-        if (parcial) item {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
-            ) {
-                Text("Solo diste acceso a una parte de tus fotos o videos.")
-                TextButton(onClick = pedirAcceso, contentPadding = PaddingValues(0.dp)) {
-                    Text("Cambiar permiso")
-                }
-            }
-        }
-        if (avance != null) item {
-            Text(
-                if (avance < 0.2f) "Buscando copias exactas…" else "Comparando fotos… ${(avance * 100).toInt()} %",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(6.dp))
-            LinearProgressIndicator(progress = { avance }, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(6.dp))
-        }
-        item {
-            val sobran = modelo.duplicadas.flatMap { it.drop(1) }
-            Fila("Copias exactas", detalle(sobran.size, sobran.total(), "de sobra", avance != null)) {
-                modelo.pantalla = Pantalla.Duplicadas
-            }
-        }
-        item {
-            val texto = when {
-                modelo.parecidas.isNotEmpty() -> "${modelo.parecidas.size} grupos"
-                avance != null -> "Analizando…"
-                else -> "Nada por aquí"
-            }
-            Fila("Parecidas", texto) { modelo.pantalla = Pantalla.Parecidas }
-        }
-        item {
-            Fila("Capturas de pantalla", detalle(capturas.size, capturas.total(), "", !modelo.cargado)) {
-                modelo.pantalla = Pantalla.Capturas
-            }
-        }
-        item {
-            Fila("Videos", detalle(videos.size, videos.total(), "", !modelo.cargado)) {
-                modelo.pantalla = Pantalla.Videos
-            }
-        }
-        item {
-            Fila("Revisar deslizando", "$porRevisar fotos por revisar") { modelo.pantalla = Pantalla.Deslizar }
-        }
-        item {
-            Fila("Papelera", detalle(modelo.papelera.size, modelo.papelera.total(), "", !modelo.cargado)) {
-                modelo.pantalla = Pantalla.Papelera
-            }
-        }
-        item {
-            Fila("Archivos pesados", "Todo el teléfono, del más pesado al más liviano") {
-                modelo.pantalla = Pantalla.Archivos
-            }
-        }
-        item {
-            Fila("Batería y datos", "Uso de cada app") { modelo.pantalla = Pantalla.Bateria }
-        }
-        item {
-            TextButton(onClick = { modelo.analizar() }, enabled = avance == null) { Text("Analizar de nuevo") }
-        }
-    }
-}
-
-@Composable
-private fun detalle(n: Int, bytes: Long, extra: String, esperando: Boolean): String = when {
-    n > 0 -> listOf("$n", extra, "· ${peso(bytes)}").filter { it.isNotEmpty() }.joinToString(" ")
-    esperando -> "Analizando…"
-    else -> "Nada por aquí"
-}
-
-@Composable
-private fun Fila(titulo: String, texto: String, abrir: () -> Unit) {
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = abrir).padding(horizontal = 18.dp, vertical = 16.dp),
-    ) {
-        Text(titulo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text(texto, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
 // ---------- Listas ----------
 
 @Composable
-private fun Vacio(relleno: PaddingValues, texto: String) {
+fun Vacio(relleno: PaddingValues, texto: String) {
     Box(Modifier.fillMaxSize().padding(relleno).padding(32.dp), contentAlignment = Alignment.Center) {
         Text(texto, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -434,9 +305,15 @@ private fun Cuadricula(
     ampliar: (Medio) -> Unit,
 ) {
     val criterio = modelo.criterio(p)
-    val lista = remember(sinOrden, criterio) { criterio.ordenar(sinOrden) }
+    val lista = remember(sinOrden, criterio) {
+        if (criterio == Criterio.Borrosas) sinOrden else criterio.ordenar(sinOrden)
+    }
     val opciones = Criterio.basicos + Criterio.Nombre +
-        if (p == Pantalla.Videos) listOf(Criterio.Duracion) else emptyList()
+        when (p) {
+            Pantalla.Videos -> listOf(Criterio.Duracion)
+            Pantalla.Borrosas -> listOf(Criterio.Borrosas)
+            else -> emptyList()
+        }
     val ids = modelo.marcadasEn(p)
     Marco(
         titulo,
@@ -492,6 +369,17 @@ private fun Grupos(
     val criterio = modelo.criterio(p)
     val grupos = remember(sinOrden, criterio) { criterio.ordenarGrupos(sinOrden) }
     val ids = modelo.marcadasEn(p)
+    var comparando by remember { mutableStateOf<List<Medio>?>(null) }
+    comparando?.let { g ->
+        Comparar(
+            g,
+            terminar = { perdedoras, ganadora ->
+                modelo.marcarPerdedoras(perdedoras, ganadora)
+                comparando = null
+            },
+            cerrar = { comparando = null },
+        )
+    }
     Marco(
         titulo,
         volver = { modelo.pantalla = Pantalla.Inicio },
@@ -529,9 +417,8 @@ private fun Grupos(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             if (p == Pantalla.Parecidas) {
-                                TextButton(onClick = { modelo.marcarMenosLaMejor(g) }) {
-                                    Text("Dejar solo la mejor")
-                                }
+                                TextButton(onClick = { comparando = g }) { Text("Comparar") }
+                                TextButton(onClick = { modelo.marcarMenosLaMejor(g) }) { Text("Dejar la mejor") }
                             }
                         }
                         LazyRow(
@@ -611,7 +498,7 @@ private fun Celda(
 }
 
 @Composable
-private fun Foto(m: Medio, lado: Int, modifier: Modifier, escala: ContentScale) {
+fun Foto(m: Medio, lado: Int, modifier: Modifier, escala: ContentScale) {
     val resolver = LocalContext.current.contentResolver
     key(m.id, lado) {
         val imagen by produceState(Miniaturas.lista(m, lado)) {
@@ -626,9 +513,7 @@ private fun Ampliada(m: Medio, cerrar: () -> Unit) {
     val contexto = LocalContext.current
     Dialog(cerrar, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-            Box(Modifier.weight(1f).fillMaxWidth().clickable(onClick = cerrar)) {
-                Foto(m, 1440, Modifier.fillMaxSize(), ContentScale.Fit)
-            }
+            FotoConZoom(m, remember { Zoom() }, Modifier.weight(1f).fillMaxWidth())
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(m.nombre, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)

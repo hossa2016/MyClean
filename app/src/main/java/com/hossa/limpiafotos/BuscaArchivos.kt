@@ -28,6 +28,8 @@ data class Archivo(
     val peso: Long,
     val fecha: Long,
     val tipo: Tipo,
+    /** Etiqueta para filtrar: el tipo, o la sección de WhatsApp. */
+    val grupo: String = tipo.texto,
 ) {
     val esCopiaDeWhatsApp: Boolean
         get() = nombre.contains(".crypt", ignoreCase = true) || nombre.startsWith("msgstore")
@@ -35,6 +37,19 @@ data class Archivo(
 
 object BuscaArchivos {
     const val MINIMO = 100_000L
+
+    /** Carpetas de medios de WhatsApp y WhatsApp Business, en su lugar actual y en el antiguo. */
+    fun deWhatsApp(raices: List<File>, seguir: () -> Boolean = { true }): List<Archivo> {
+        val carpetas = raices.flatMap { r ->
+            listOf(
+                "Android/media/com.whatsapp/WhatsApp/Media",
+                "Android/media/com.whatsapp.w4b/WhatsApp Business/Media",
+                "WhatsApp/Media",
+                "WhatsApp Business/Media",
+            ).map { File(r, it) }
+        }.filter { it.isDirectory }
+        return buscar(carpetas, 1, seguir).map { it.copy(grupo = Espacio.categoriaWhatsApp(it.ruta)) }
+    }
 
     /** Recorre las carpetas; Android nunca deja entrar a los datos privados de otras apps. */
     fun buscar(raices: List<File>, minimo: Long = MINIMO, seguir: () -> Boolean = { true }): List<Archivo> {

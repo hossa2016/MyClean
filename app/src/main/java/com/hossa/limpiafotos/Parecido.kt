@@ -15,6 +15,8 @@ data class Huella(
     val azul: Int,
     /** Diferencia entre la zona más clara y la más oscura; baja = imagen casi lisa. */
     val contraste: Int,
+    /** Ver [Nitidez]: más alto = más nítida. */
+    val nitidez: Int = Int.MAX_VALUE,
 )
 
 object Parecido {
