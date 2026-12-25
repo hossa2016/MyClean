@@ -20,10 +20,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Pantalla { Inicio, Duplicadas, Parecidas, Capturas, Videos, Deslizar, Papelera }
+enum class Pantalla { Inicio, Duplicadas, Parecidas, Capturas, Videos, Deslizar, Papelera, Bateria }
 
 enum class Orden(val texto: String) {
-    Recientes("Recientes"), Antiguas("Antiguas"), Azar("Al azar")
+    Recientes("Recientes"), Antiguas("Antiguas"), Pesadas("Pesadas"), Azar("Al azar")
 }
 
 enum class Accion { Papelera, Restaurar, Borrar }
@@ -202,6 +202,26 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             listas.values.toList()
         }
 
+    // ---------- Orden de las listas ----------
+
+    private var criterios by mutableStateOf<Map<Pantalla, Criterio>>(
+        Pantalla.entries.mapNotNull { p ->
+            val guardado = ajustes.getString("orden_${p.name}", null)
+            Criterio.entries.firstOrNull { it.name == guardado }?.let { p to it }
+        }.toMap(),
+    )
+
+    fun criterio(p: Pantalla): Criterio = criterios[p] ?: when (p) {
+        Pantalla.Capturas -> Criterio.Antiguas
+        Pantalla.Parecidas -> Criterio.Recientes
+        else -> Criterio.Pesadas
+    }
+
+    fun ordenarPor(p: Pantalla, c: Criterio) {
+        criterios = criterios + (p to c)
+        ajustes.edit().putString("orden_${p.name}", c.name).apply()
+    }
+
     // ---------- Marcas ----------
 
     fun alternar(p: Pantalla, m: Medio) {
@@ -238,6 +258,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         return when (orden) {
             Orden.Recientes -> fotos.sortedByDescending { it.momento }
             Orden.Antiguas -> fotos.sortedBy { it.momento }
+            Orden.Pesadas -> fotos.sortedByDescending { it.peso }
             Orden.Azar -> fotos.sortedBy { (it.id * 6364136223846793005L) xor semilla }
         }
     }

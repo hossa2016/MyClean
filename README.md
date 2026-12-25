@@ -6,6 +6,8 @@ App personal para liberar espacio en un teléfono Android (11 o superior).
 - Parecidas: agrupa fotos casi iguales y sugiere la de mejor resolución.
 - Capturas de pantalla y videos, ordenados para limpiar rápido.
 - Revisar deslizando: izquierda borra, derecha conserva.
+- Orden por tamaño, fecha, nombre o duración.
+- Apps y batería: tiempo en pantalla y en segundo plano de cada app (no es el porcentaje de batería).
 - Papelera: restaurar o borrar para siempre.
 
 No pide permiso de internet, así que las fotos no salen del teléfono.

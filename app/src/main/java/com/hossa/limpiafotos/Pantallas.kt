@@ -13,6 +13,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,15 +36,19 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -186,24 +191,21 @@ fun Aplicacion(
             ejecutar,
         ) { ampliada = it }
         Pantalla.Capturas -> {
-            val lista = remember(modelo.medios) {
-                modelo.medios.filter { it.esCaptura }.sortedBy { it.momento }
-            }
-            Cuadricula(modelo, p, "Capturas de pantalla", lista, "Las más antiguas primero.", ejecutar) {
+            val lista = remember(modelo.medios) { modelo.medios.filter { it.esCaptura } }
+            Cuadricula(modelo, p, "Capturas de pantalla", lista, "", ejecutar) {
                 ampliada = it
             }
         }
         Pantalla.Videos -> {
-            val lista = remember(modelo.medios) {
-                modelo.medios.filter { it.esVideo }.sortedByDescending { it.peso }
-            }
-            Cuadricula(modelo, p, "Videos", lista, "Los más pesados primero.", ejecutar) { ampliada = it }
+            val lista = remember(modelo.medios) { modelo.medios.filter { it.esVideo } }
+            Cuadricula(modelo, p, "Videos", lista, "", ejecutar) { ampliada = it }
         }
         Pantalla.Papelera -> Cuadricula(
             modelo, p, "Papelera", modelo.papelera,
-            "Esto sigue ocupando espacio hasta que lo borres.", ejecutar,
+            "Esto sigue ocupando espacio hasta que lo borres. ", ejecutar,
         ) { ampliada = it }
         Pantalla.Deslizar -> Deslizar(modelo, ejecutar)
+        Pantalla.Bateria -> Bateria { modelo.pantalla = Pantalla.Inicio }
     }
 
     ampliada?.let { m -> Ampliada(m) { ampliada = null } }
@@ -211,7 +213,7 @@ fun Aplicacion(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Marco(
+fun Marco(
     titulo: String,
     volver: () -> Unit,
     acciones: @Composable () -> Unit = {},
@@ -320,6 +322,9 @@ private fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit) {
             }
         }
         item {
+            Fila("Apps y batería", "Cuánto trabaja cada app") { modelo.pantalla = Pantalla.Bateria }
+        }
+        item {
             TextButton(onClick = { modelo.analizar() }, enabled = avance == null) { Text("Analizar de nuevo") }
         }
     }
@@ -386,15 +391,44 @@ private fun BarraBorrar(modelo: Modelo, p: Pantalla, lista: List<Medio>, ejecuta
 }
 
 @Composable
+private fun Ordenar(actual: Criterio, opciones: List<Criterio>, elegir: (Criterio) -> Unit) {
+    var abierto by remember { mutableStateOf(false) }
+    Box(Modifier.padding(horizontal = 4.dp)) {
+        TextButton(onClick = { abierto = true }) {
+            Text(actual.texto)
+            Icon(Icons.Filled.ArrowDropDown, contentDescription = "Cambiar orden")
+        }
+        DropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }) {
+            opciones.forEach { c ->
+                DropdownMenuItem(
+                    text = { Text(c.texto) },
+                    onClick = {
+                        abierto = false
+                        elegir(c)
+                    },
+                    trailingIcon = {
+                        if (c == actual) Icon(Icons.Filled.Check, contentDescription = "Elegido")
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun Cuadricula(
     modelo: Modelo,
     p: Pantalla,
     titulo: String,
-    lista: List<Medio>,
+    sinOrden: List<Medio>,
     ayuda: String,
     ejecutar: (Pantalla, Accion) -> Unit,
     ampliar: (Medio) -> Unit,
 ) {
+    val criterio = modelo.criterio(p)
+    val lista = remember(sinOrden, criterio) { criterio.ordenar(sinOrden) }
+    val opciones = Criterio.basicos + Criterio.Nombre +
+        if (p == Pantalla.Videos) listOf(Criterio.Duracion) else emptyList()
     val ids = modelo.marcadasEn(p)
     Marco(
         titulo,
@@ -414,11 +448,12 @@ private fun Cuadricula(
         } else {
             Column(Modifier.fillMaxSize().padding(relleno)) {
                 Text(
-                    "$ayuda Toca para marcar, mantén presionado para ver.",
+                    "${ayuda}Toca para marcar, mantén presionado para ver.",
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                Ordenar(criterio, opciones) { modelo.ordenarPor(p, it) }
                 LazyVerticalGrid(
                     GridCells.Adaptive(110.dp),
                     contentPadding = PaddingValues(4.dp),
@@ -441,11 +476,13 @@ private fun Grupos(
     modelo: Modelo,
     p: Pantalla,
     titulo: String,
-    grupos: List<List<Medio>>,
+    sinOrden: List<List<Medio>>,
     ayuda: String,
     ejecutar: (Pantalla, Accion) -> Unit,
     ampliar: (Medio) -> Unit,
 ) {
+    val criterio = modelo.criterio(p)
+    val grupos = remember(sinOrden, criterio) { criterio.ordenarGrupos(sinOrden) }
     val ids = modelo.marcadasEn(p)
     Marco(
         titulo,
@@ -470,6 +507,7 @@ private fun Grupos(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    Ordenar(criterio, Criterio.basicos) { modelo.ordenarPor(p, it) }
                 }
                 items(grupos, key = { it.first().id }) { g ->
                     Column {
@@ -629,7 +667,10 @@ private fun Deslizar(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
         abajo = { BarraBorrar(modelo, p, modelo.medios, ejecutar) },
     ) { relleno ->
         Column(Modifier.fillMaxSize().padding(relleno).padding(horizontal = 16.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Orden.entries.forEach { o ->
                     FilterChip(modelo.orden == o, { modelo.orden = o }, { Text(o.texto) })
                 }

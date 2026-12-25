@@ -46,6 +46,36 @@ val mejorPrimero: Comparator<Medio> =
         .thenBy { it.momento }
         .thenBy { it.id }
 
+enum class Criterio(val texto: String) {
+    Pesadas("Tamaño: mayor primero"),
+    Livianas("Tamaño: menor primero"),
+    Recientes("Fecha: reciente primero"),
+    Antiguas("Fecha: antigua primero"),
+    Nombre("Nombre: de la A a la Z"),
+    Duracion("Duración: larga primero");
+
+    fun ordenar(lista: List<Medio>): List<Medio> = when (this) {
+        Pesadas -> lista.sortedByDescending { it.peso }
+        Livianas -> lista.sortedBy { it.peso }
+        Recientes -> lista.sortedByDescending { it.momento }
+        Antiguas -> lista.sortedBy { it.momento }
+        Nombre -> lista.sortedBy { it.nombre.lowercase() }
+        Duracion -> lista.sortedByDescending { it.duracion }
+    }
+
+    /** Ordena los grupos entre sí; dentro de cada uno la sugerida sigue de primera. */
+    fun ordenarGrupos(grupos: List<List<Medio>>): List<List<Medio>> = when (this) {
+        Livianas -> grupos.sortedBy { g -> g.sumOf { it.peso } }
+        Recientes -> grupos.sortedByDescending { g -> g.maxOf { it.momento } }
+        Antiguas -> grupos.sortedBy { g -> g.minOf { it.momento } }
+        else -> grupos.sortedByDescending { g -> g.sumOf { it.peso } }
+    }
+
+    companion object {
+        val basicos = listOf(Pesadas, Livianas, Recientes, Antiguas)
+    }
+}
+
 object Biblioteca {
     private val columnas = arrayOf(
         MediaColumns._ID,
