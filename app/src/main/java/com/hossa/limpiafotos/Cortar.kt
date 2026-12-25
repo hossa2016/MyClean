@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
@@ -194,6 +195,8 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
                     ir((if (abs(a - rango.start) > .5f) a else b).toLong())
                     rango = a..b
                 },
+                // Que arrastrar desde el borde no cuente como el gesto de volver.
+                modifier = Modifier.systemGestureExclusion().padding(horizontal = 14.dp),
                 valueRange = 0f..dur,
                 enabled = !k.cortando,
             )

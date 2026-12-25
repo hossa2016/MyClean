@@ -39,6 +39,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -471,7 +472,8 @@ private fun Lienzo(
     val fijaProporcion by rememberUpdatedState(proporcion)
 
     Box(
-        modifier.clipToBounds().onSizeChanged { caja = it }.pointerInput(pestana, t) {
+        modifier.clipToBounds().then(if (recortando) Modifier.systemGestureExclusion() else Modifier)
+            .onSizeChanged { caja = it }.pointerInput(pestana, t) {
             awaitEachGesture {
                 val primero = awaitFirstDown()
                 val inicio = primero.position

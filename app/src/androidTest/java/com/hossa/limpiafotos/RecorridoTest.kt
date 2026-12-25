@@ -106,7 +106,7 @@ class RecorridoTest {
             Thread.sleep(3500)
             val w = d.displayWidth
             val y = d.findObject(By.textStartsWith("De 0:0")).visibleBounds.top - 60
-            d.swipe(w * 5 / 100, y, w * 30 / 100, y, 40)
+            d.swipe(w * 9 / 100, y, w * 35 / 100, y, 40)
             Thread.sleep(1500)
             foto("84_cortar")
             tocar("Sacar foto")
