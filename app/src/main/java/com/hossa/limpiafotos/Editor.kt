@@ -626,7 +626,7 @@ private fun PanelMejorar(h: Historia, t: Taller) {
             modifier = Modifier.fillMaxWidth().height(54.dp),
         ) { Text("Mejorar foto", style = MaterialTheme.typography.titleMedium) }
     } else {
-        Deslizador("Cuánto mejorar", e.fuerzaAuto, 0f..1.5f, "Si se ve exagerada, bájalo", { h.fijar() }) {
+        Deslizador("Cuánto mejorar", e.fuerzaAuto, 0f..2f, "Si se ve exagerada, bájalo", { h.fijar() }) {
             h.actual = h.actual.copy(fuerzaAuto = it)
         }
         TextButton(onClick = { h.cambiar(h.actual.copy(auto = null)) }) { Text("Quitar la mejora") }
