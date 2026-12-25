@@ -186,7 +186,7 @@ private fun duracion(ms: Long): String {
     }
 }
 
-private fun abrir(c: Context, intent: Intent, siFalla: String) {
+internal fun abrir(c: Context, intent: Intent, siFalla: String) {
     try {
         c.startActivity(intent)
     } catch (e: Exception) {

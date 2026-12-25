@@ -20,7 +20,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Pantalla { Inicio, Duplicadas, Parecidas, Capturas, Videos, Deslizar, Papelera, Bateria }
+enum class Pantalla { Inicio, Duplicadas, Parecidas, Capturas, Videos, Deslizar, Papelera, Archivos, Bateria }
 
 enum class Orden(val texto: String) {
     Recientes("Recientes"), Antiguas("Antiguas"), Pesadas("Pesadas"), Azar("Al azar")

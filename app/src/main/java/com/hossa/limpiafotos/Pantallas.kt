@@ -205,6 +205,9 @@ fun Aplicacion(
             "Esto sigue ocupando espacio hasta que lo borres. ", ejecutar,
         ) { ampliada = it }
         Pantalla.Deslizar -> Deslizar(modelo, ejecutar)
+        Pantalla.Archivos -> Archivos(
+            modelo.criterio(p), { modelo.ordenarPor(p, it) }, { modelo.recargar() },
+        ) { modelo.pantalla = Pantalla.Inicio }
         Pantalla.Bateria -> Bateria { modelo.pantalla = Pantalla.Inicio }
     }
 
@@ -322,6 +325,11 @@ private fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit) {
             }
         }
         item {
+            Fila("Archivos pesados", "Todo el teléfono, del más pesado al más liviano") {
+                modelo.pantalla = Pantalla.Archivos
+            }
+        }
+        item {
             Fila("Batería y datos", "Uso de cada app") { modelo.pantalla = Pantalla.Bateria }
         }
         item {
@@ -391,7 +399,7 @@ private fun BarraBorrar(modelo: Modelo, p: Pantalla, lista: List<Medio>, ejecuta
 }
 
 @Composable
-private fun Ordenar(actual: Criterio, opciones: List<Criterio>, elegir: (Criterio) -> Unit) {
+fun Ordenar(actual: Criterio, opciones: List<Criterio>, elegir: (Criterio) -> Unit) {
     var abierto by remember { mutableStateOf(false) }
     Box(Modifier.padding(horizontal = 4.dp)) {
         TextButton(onClick = { abierto = true }) {

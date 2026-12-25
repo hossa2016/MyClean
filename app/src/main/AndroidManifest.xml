@@ -10,6 +10,11 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!-- Para «Archivos pesados»: ver y borrar archivos que no son fotos ni videos. -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+
     <!-- Para «Batería y datos»: tiempo de uso, consumo de red, y nombre e ícono de cada app. -->
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
