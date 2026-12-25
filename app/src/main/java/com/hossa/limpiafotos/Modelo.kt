@@ -22,14 +22,14 @@ import kotlinx.coroutines.withContext
 
 enum class Pantalla {
     Inicio, Duplicadas, Parecidas, Borrosas, Capturas, Videos, Deslizar, Comprimir,
-    Papelera, Editar, Archivos, WhatsApp, Mapa, SinUsar, Bateria, Historial,
+    Papelera, Editar, Collage, Pdf, Cortar, Privada, Archivos, WhatsApp, Mapa, SinUsar, Bateria, Historial,
 }
 
 enum class Orden(val texto: String) {
     Recientes("Recientes"), Antiguas("Antiguas"), Pesadas("Pesadas"), Azar("Al azar")
 }
 
-enum class Accion { Papelera, Restaurar, Borrar }
+enum class Accion { Papelera, Restaurar, Borrar, Esconder }
 
 /** Un permiso pendiente de mostrar: Android pide confirmación por cada tanda. */
 class Tanda(val accion: Accion, val medios: List<Medio>)
@@ -42,6 +42,14 @@ class Modelo(app: Application) : AndroidViewModel(app) {
 
     var pantalla by mutableStateOf(Pantalla.Inicio)
     var editando by mutableStateOf<Medio?>(null)
+    var cortandoVideo by mutableStateOf<Medio?>(null)
+
+    // Carpeta privada: null = cerrada
+    val cofre by lazy { Cofre(app) }
+    var escondidas by mutableStateOf<List<Escondida>?>(null)
+        private set
+    var trabajoCofre by mutableStateOf<String?>(null)
+        private set
     var cargado by mutableStateOf(false)
         private set
     var medios by mutableStateOf<List<Medio>>(emptyList())
@@ -358,7 +366,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                 when (t.accion) {
                     Accion.Papelera -> MediaStore.createTrashRequest(resolver, uris, true)
                     Accion.Restaurar -> MediaStore.createTrashRequest(resolver, uris, false)
-                    Accion.Borrar -> MediaStore.createDeleteRequest(resolver, uris)
+                    Accion.Borrar, Accion.Esconder -> MediaStore.createDeleteRequest(resolver, uris)
                 },
             )
         } catch (e: Exception) {
@@ -374,6 +382,9 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         if (!aceptada || t == null) {
             tandas.clear()
             celebrarTandas()
+            if (t?.accion == Accion.Esconder) {
+                mensaje = "Hay copia en la carpeta privada, pero las originales siguen en la galería"
+            }
             return
         }
         viewModelScope.launch {
@@ -383,6 +394,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                 Accion.Papelera -> "${t.medios.size} en la papelera. Vacíala para liberar el espacio."
                 Accion.Restaurar -> "${t.medios.size} restauradas"
                 Accion.Borrar -> null
+                Accion.Esconder -> "${t.medios.size} en la carpeta privada"
             }
             siguiente(lanzar)
             if (enCurso == null) {
@@ -395,6 +407,77 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     private fun celebrarTandas() {
         if (borradoEnTandas > 0) anotarLiberado(borradoEnTandas)
         borradoEnTandas = 0
+    }
+
+    // ---------- Carpeta privada ----------
+
+    fun abrirCofre() = enCofre("Abriendo…") { escondidas = withContext(Dispatchers.IO) { cofre.lista() } }
+
+    fun cerrarCofre() {
+        escondidas = null
+    }
+
+    private fun enCofre(texto: String, bloque: suspend () -> Unit) {
+        if (trabajoCofre != null) return
+        trabajoCofre = texto
+        viewModelScope.launch {
+            try {
+                bloque()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                mensaje = e.message ?: "No pude abrir la carpeta privada"
+            } finally {
+                trabajoCofre = null
+            }
+        }
+    }
+
+    private suspend fun actualizarCofre() {
+        val l = withContext(Dispatchers.IO) { cofre.lista() }
+        // Si se bloqueó mientras trabajaba, sigue bloqueada.
+        if (escondidas != null) escondidas = l
+    }
+
+    /** Primero cifra y comprueba cada foto; solo entonces pide quitar las originales. */
+    fun esconder(lista: List<Medio>, lanzar: (PendingIntent) -> Unit) = enCofre("Cifrando…") {
+        val buenas = mutableListOf<Medio>()
+        var error: String? = null
+        for ((i, m) in lista.withIndex()) {
+            trabajoCofre = "Cifrando ${i + 1} de ${lista.size}…"
+            try {
+                withContext(Dispatchers.IO) { cofre.meter(m) }
+                buenas += m
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message
+            }
+        }
+        actualizarCofre()
+        if (error != null) mensaje = "${lista.size - buenas.size} no se pudieron guardar: $error"
+        if (buenas.isNotEmpty() && enCurso == null) {
+            tandas.clear()
+            borradoEnTandas = 0
+            buenas.chunked(500).forEach { tandas.add(Tanda(Accion.Esconder, it)) }
+            siguiente(lanzar)
+        }
+    }
+
+    fun sacarDelCofre(lista: List<Escondida>) = enCofre("Devolviendo a la galería…") {
+        try {
+            withContext(Dispatchers.IO) { lista.forEach { cofre.sacar(it) } }
+            mensaje = "${lista.size} de vuelta en la galería"
+        } finally {
+            actualizarCofre()
+            refrescar()
+        }
+    }
+
+    fun borrarDelCofre(lista: List<Escondida>) = enCofre("Borrando…") {
+        withContext(Dispatchers.IO) { lista.forEach { cofre.borrar(it.clave) } }
+        actualizarCofre()
+        medirEspacio()
     }
 
     // ---------- Historial, compresión y recordatorio ----------

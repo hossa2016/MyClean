@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.ContentValues
 import android.media.MediaCodecList
 import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.os.StatFs
 import android.provider.MediaStore
 import androidx.annotation.OptIn
@@ -58,6 +59,8 @@ class Compresor(private val app: Application, private val alcance: CoroutineScop
         private set
     var avance by mutableStateOf(0f)
         private set
+    var cortando by mutableStateOf(false)
+        private set
     var resultados by mutableStateOf<List<Comprimido>>(emptyList())
         private set
 
@@ -100,6 +103,43 @@ class Compresor(private val app: Application, private val alcance: CoroutineScop
                 temporal().delete()
             }
             alTerminar(resultados)
+        }
+    }
+
+    /** Guarda solo el tramo elegido, con la misma calidad de imagen del original. */
+    fun cortar(m: Medio, desde: Long, hasta: Long, alTerminar: (Uri?, String?) -> Unit) {
+        if (tarea?.isActive == true) {
+            alTerminar(null, "Espera a que termine el otro video")
+            return
+        }
+        cortando = true
+        avance = 0f
+        tarea = alcance.launch {
+            var uri: Uri? = null
+            var error: String? = null
+            try {
+                val salida = temporal()
+                val origen = m.peso * 8000 / m.duracion.coerceAtLeast(1)
+                val libre = StatFs(app.cacheDir.path).availableBytes
+                check(libre > m.peso * 2 * (hasta - desde) / m.duracion.coerceAtLeast(1) + 200_000_000) {
+                    "No hay espacio libre suficiente"
+                }
+                exportar(m, salida, 0, origen.coerceIn(1_000_000, 80_000_000).toInt(), desde, hasta)
+                uri = withContext(Dispatchers.IO) {
+                    val (_, _, dur) = datos { it.setDataSource(salida.path) }
+                    check(abs(dur - (hasta - desde)) <= 1500) { "El resultado quedó incompleto" }
+                    FechaMp4.poner(salida, m.momento)
+                    guardar(m, salida, "recortado")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = e.message ?: "No se pudo recortar"
+            } finally {
+                cortando = false
+                temporal().delete()
+            }
+            alTerminar(uri, error)
         }
     }
 
@@ -150,14 +190,21 @@ class Compresor(private val app: Application, private val alcance: CoroutineScop
             check(nw > 0 && nh > 0 && (nw > nh) == (w > h)) { "El resultado quedó mal orientado" }
             check(peso < m.peso * 9 / 10) { "Ya estaba bien comprimido" }
             FechaMp4.poner(salida, m.momento)
-            guardar(m, salida, c)
+            guardar(m, salida, "${c.lado}p")
             peso
         }
     }
 
-    private suspend fun exportar(m: Medio, salida: File, alto: Int, bits: Int) = withContext(Dispatchers.Main) {
+    private suspend fun exportar(
+        m: Medio, salida: File, alto: Int, bits: Int, desde: Long = 0, hasta: Long = 0,
+    ) = withContext(Dispatchers.Main) {
         val efectos = if (alto > 0) listOf(Presentation.createForHeight(alto)) else emptyList()
-        val item = EditedMediaItem.Builder(MediaItem.fromUri(m.uri))
+        val fuente = MediaItem.Builder().setUri(m.uri).apply {
+            if (hasta > 0) setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder().setStartPositionMs(desde).setEndPositionMs(hasta).build(),
+            )
+        }.build()
+        val item = EditedMediaItem.Builder(fuente)
             .setEffects(Effects(emptyList(), efectos))
             .build()
         val composicion = Composition.Builder(EditedMediaItemSequence(item))
@@ -210,11 +257,11 @@ class Compresor(private val app: Application, private val alcance: CoroutineScop
         }
     }
 
-    private fun guardar(m: Medio, archivo: File, c: Calidad) {
+    private fun guardar(m: Medio, archivo: File, marca: String): Uri {
         val base = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val carpeta = m.carpeta.takeIf { p -> listOf("DCIM/", "Movies/", "Pictures/").any { p.startsWith(it) } }
         val valores = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "${m.nombre.substringBeforeLast('.')}_${c.lado}p.mp4")
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "${m.nombre.substringBeforeLast('.')}_$marca.mp4")
             put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
             put(MediaStore.MediaColumns.RELATIVE_PATH, carpeta ?: "Movies/Limpia Fotos/")
             put(MediaStore.MediaColumns.DATE_TAKEN, m.momento)
@@ -230,5 +277,6 @@ class Compresor(private val app: Application, private val alcance: CoroutineScop
             resolver.delete(uri, null, null)
             throw e
         }
+        return uri
     }
 }

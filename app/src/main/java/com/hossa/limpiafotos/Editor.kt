@@ -1,6 +1,5 @@
 package com.hossa.limpiafotos
 
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.net.Uri
@@ -362,10 +361,7 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
             text = { Text("Quedó como una copia en tu galería. La original no cambió.") },
             confirmButton = {
                 TextButton(onClick = {
-                    val envio = Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, uri)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    envio.clipData = android.content.ClipData.newRawUri("", uri)
-                    abrir(c, Intent.createChooser(envio, null), "No pude compartir la foto")
+                    compartir(c, uri, "image/jpeg")
                 }) { Text("Compartir") }
             },
             dismissButton = {

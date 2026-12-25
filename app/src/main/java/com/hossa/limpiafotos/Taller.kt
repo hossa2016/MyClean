@@ -272,17 +272,20 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
             } catch (x: OutOfMemoryError) {
                 Taller(abrir(c, m.uri, 6_000_000), recordar = false).aplicar(e)
             }
-            withContext(Dispatchers.IO) { escribir(c, m, lista) }
+            withContext(Dispatchers.IO) {
+                escribir(c, m.nombre.substringBeforeLast('.') + MARCA, m.carpeta, m.momento, lista, m)
+            }
         }
 
-        private fun escribir(c: Context, m: Medio, b: Bitmap): Uri {
+        /** [nombre] sin extensión. [de] es la foto de la que se copian fecha y cámara, si la hay. */
+        fun escribir(c: Context, nombre: String, lugar: String, momento: Long, b: Bitmap, de: Medio?): Uri {
             val r = c.contentResolver
-            val carpeta = m.carpeta.takeIf { it.startsWith("DCIM/") || it.startsWith("Pictures/") }
+            val carpeta = lugar.takeIf { it.startsWith("DCIM/") || it.startsWith("Pictures/") }
             val valores = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, "${m.nombre.substringBeforeLast('.')}$MARCA.jpg")
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "$nombre.jpg")
                 put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
                 put(MediaStore.MediaColumns.RELATIVE_PATH, carpeta ?: "Pictures/Limpia Fotos/")
-                put(MediaStore.MediaColumns.DATE_TAKEN, m.momento)
+                put(MediaStore.MediaColumns.DATE_TAKEN, momento)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val uri = checkNotNull(
@@ -291,7 +294,7 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
             try {
                 checkNotNull(r.openOutputStream(uri)) { "No pude crear el archivo" }
                     .use { check(b.compress(Bitmap.CompressFormat.JPEG, 95, it)) { "No pude guardar la foto" } }
-                copiarDatos(c, m, uri)
+                copiarDatos(c, de, momento, uri)
                 val listo = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                 check(r.update(uri, listo, null, null) == 1) { "No pude guardar la foto" }
             } catch (x: Exception) {
@@ -302,9 +305,9 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
         }
 
         /** Conserva fecha y cámara. Si algo falla la foto igual sirve. */
-        private fun copiarDatos(c: Context, m: Medio, uri: Uri) {
+        private fun copiarDatos(c: Context, de: Medio?, momento: Long, uri: Uri) {
             try {
-                val viejo = c.contentResolver.openInputStream(m.uri)?.use { ExifInterface(it) }
+                val viejo = de?.let { m -> c.contentResolver.openInputStream(m.uri)?.use { ExifInterface(it) } }
                 c.contentResolver.openFileDescriptor(uri, "rw")?.use { fd ->
                     val nuevo = ExifInterface(fd.fileDescriptor)
                     listOf(
@@ -314,7 +317,7 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
                     if (nuevo.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) == null) {
                         nuevo.setAttribute(
                             ExifInterface.TAG_DATETIME_ORIGINAL,
-                            SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).format(Date(m.momento)),
+                            SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).format(Date(momento)),
                         )
                     }
                     nuevo.saveAttributes()

@@ -127,6 +127,7 @@ fun Aplicacion(
     parcial: Boolean,
     pedirAcceso: () -> Unit,
     ejecutar: (Pantalla, Accion) -> Unit,
+    esconder: (List<Medio>) -> Unit,
 ) {
     val contexto = LocalContext.current
     var ampliada by remember { mutableStateOf<Medio?>(null) }
@@ -141,7 +142,8 @@ fun Aplicacion(
 
     // La pantalla no se apaga durante el análisis, porque Android lo pausaría.
     val vista = LocalView.current
-    val analizando = modelo.avance != null || modelo.compresor.actual != null
+    val analizando = modelo.avance != null || modelo.compresor.actual != null ||
+        modelo.compresor.cortando || modelo.trabajoCofre != null
     DisposableEffect(analizando) {
         vista.keepScreenOn = analizando
         onDispose { vista.keepScreenOn = false }
@@ -149,6 +151,10 @@ fun Aplicacion(
 
     modelo.editando?.let { m ->
         Editor(m, alGuardar = modelo::recargar) { modelo.editando = null }
+        return
+    }
+    modelo.cortandoVideo?.let { m ->
+        CortarVideo(modelo, m) { modelo.cortandoVideo = null }
         return
     }
 
@@ -185,6 +191,10 @@ fun Aplicacion(
             "Esto sigue ocupando espacio hasta que lo borres. ", ejecutar,
         ) { ampliada = it }
         Pantalla.Deslizar -> Deslizar(modelo, ejecutar)
+        Pantalla.Collage -> Collage(modelo)
+        Pantalla.Pdf -> FotosAPdf(modelo)
+        Pantalla.Cortar -> ElegirVideo(modelo.medios, { modelo.pantalla = Pantalla.Inicio }) { modelo.cortandoVideo = it }
+        Pantalla.Privada -> Privada(modelo, esconder)
         Pantalla.Editar -> ElegirParaEditar(modelo.medios, { modelo.pantalla = Pantalla.Inicio }) { modelo.editando = it }
         Pantalla.Comprimir -> Comprimir(modelo, ejecutar)
         Pantalla.Mapa -> Mapa { modelo.pantalla = Pantalla.Inicio }
@@ -203,9 +213,9 @@ fun Aplicacion(
     ampliada?.let { m ->
         val editar = {
             ampliada = null
-            modelo.editando = m
+            if (m.esVideo) modelo.cortandoVideo = m else modelo.editando = m
         }
-        Ampliada(m, if (m.esVideo || modelo.pantalla == Pantalla.Papelera) null else editar) { ampliada = null }
+        Ampliada(m, if (modelo.pantalla == Pantalla.Papelera) null else editar) { ampliada = null }
     }
     modelo.liberado?.let { b ->
         BackHandler { modelo.liberado = null }
@@ -551,7 +561,7 @@ private fun Ampliada(m: Medio, editar: (() -> Unit)?, cerrar: () -> Unit) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = "Reproducir", tint = Color.White)
                     }
                 }
-                if (editar != null) TextButton(onClick = editar) { Text("Editar", color = Color.White) }
+                if (editar != null) TextButton(onClick = editar) { Text(if (m.esVideo) "Recortar" else "Editar", color = Color.White) }
                 TextButton(onClick = cerrar) { Text("Cerrar", color = Color.White) }
             }
         }

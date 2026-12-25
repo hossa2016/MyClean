@@ -5,6 +5,8 @@ App personal para liberar espacio en un teléfono Android (11 o superior).
 - Copias exactas: compara el contenido completo de los archivos y siempre deja una.
 - Parecidas: agrupa fotos casi iguales y sugiere la de mejor resolución.
 - Editar fotos: mejora automática, filtros, ajustes, recorte, quitar manchas, tapar datos, texto y dibujo. Siempre guarda una copia.
+- Crear: collage, fotos a PDF, recortar videos y sacar una foto de un video.
+- Carpeta privada: fotos cifradas que se abren con huella. Al desinstalar la app se pierden.
 - Borrosas: las detecta y las propone, sin marcarlas.
 - Comparar: dos fotos a la vez con el mismo zoom.
 - Comprimir videos: crea una copia liviana y conserva el original hasta que tú lo quites.

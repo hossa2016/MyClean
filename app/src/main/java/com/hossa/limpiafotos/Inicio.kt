@@ -150,6 +150,14 @@ fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit, posicion: 
             )
         }
         item {
+            Grupo("Crear") {
+                Fila("Collage", "Une de 2 a 6 fotos", ir(Pantalla.Collage))
+                Fila("Fotos a PDF", "Recibos y documentos en un archivo", ir(Pantalla.Pdf))
+                Fila("Recortar video", "Quita partes o saca una foto", ir(Pantalla.Cortar))
+                Fila("Carpeta privada", "Fotos cifradas, con tu huella", ir(Pantalla.Privada), ultima = true)
+            }
+        }
+        item {
             Grupo("Liberar espacio") {
                 Fila("Comprimir videos", "Pesan menos sin borrarlos", ir(Pantalla.Comprimir))
                 Fila("WhatsApp", "Fotos, videos, audios y stickers", ir(Pantalla.WhatsApp))

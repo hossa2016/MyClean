@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
                         parcial = acceso == Acceso.Parcial,
                         pedirAcceso = ::pedir,
                         ejecutar = { p, accion -> modelo.preparar(p, accion, ::lanzar) },
+                        esconder = { modelo.esconder(it, ::lanzar) },
                     )
                 }
             }

@@ -1,0 +1,286 @@
+package com.hossa.limpiafotos
+
+import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
+import android.net.Uri
+import android.widget.VideoView
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.abs
+
+@Composable
+fun ElegirVideo(medios: List<Medio>, volver: () -> Unit, elegir: (Medio) -> Unit) {
+    val lista = remember(medios) {
+        medios.filter { it.esVideo && it.duracion > 1000 }.sortedByDescending { it.momento }
+    }
+    Marco("Elige un video", volver) { relleno ->
+        if (lista.isEmpty()) Vacio(relleno, "No hay videos")
+        else LazyVerticalGrid(
+            GridCells.Adaptive(110.dp), Modifier.fillMaxSize().padding(relleno),
+            contentPadding = PaddingValues(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            items(lista, key = { it.id }) { m ->
+                Box(
+                    Modifier.aspectRatio(1f).clip(RoundedCornerShape(14.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant).clickable { elegir(m) },
+                ) {
+                    Foto(m, 256, Modifier.fillMaxSize(), ContentScale.Crop)
+                    Text(
+                        tiempo(m.duracion),
+                        Modifier.align(Alignment.BottomStart).padding(6.dp)
+                            .background(Color.Black.copy(alpha = .6f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                        color = Color.White, style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 75 300 ms = «1:15.3» */
+private fun tiempo(ms: Long) = String.format(Locale.US, "%d:%02d.%d", ms / 60000, ms / 1000 % 60, ms / 100 % 10)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
+    val c = LocalContext.current
+    val alcance = rememberCoroutineScope()
+    val k = modelo.compresor
+    val dur = m.duracion.toFloat()
+    var rango by remember { mutableStateOf(0f..dur) }
+    var punto by remember { mutableStateOf(0L) }
+    var andando by remember { mutableStateOf(false) }
+    var reproductor by remember { mutableStateOf<MediaPlayer?>(null) }
+    var vista by remember { mutableStateOf<VideoView?>(null) }
+    var sacando by remember { mutableStateOf(false) }
+    var hecho by remember { mutableStateOf<Uri?>(null) }
+
+    fun ir(ms: Long) {
+        punto = ms
+        try {
+            reproductor?.seekTo(ms, MediaPlayer.SEEK_CLOSEST)
+        } catch (e: IllegalStateException) {
+            // Todavía cargando: el siguiente movimiento lo corrige.
+        }
+    }
+
+    fun parar() {
+        vista?.pause()
+        andando = false
+    }
+    BackHandler { if (k.cortando) k.cancelar() else cerrar() }
+    DisposableEffect(Unit) { onDispose { vista?.stopPlayback() } }
+    LaunchedEffect(andando) {
+        while (andando) {
+            val p = vista?.currentPosition?.toLong() ?: 0L
+            punto = p
+            if (p >= rango.endInclusive - 40) {
+                parar()
+                ir(rango.start.toLong())
+            }
+            delay(40)
+        }
+    }
+    val tira by produceState<List<ImageBitmap>>(emptyList(), m.id) {
+        withContext(Dispatchers.IO) {
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(c, m.uri)
+                for (i in 0 until 8) {
+                    ensureActive()
+                    r.getScaledFrameAtTime(
+                        (dur * 1000 * (i + .5f) / 8).toLong(), MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 160, 160,
+                    )?.let { value = value + it.asImageBitmap() }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Sin la tira igual se puede recortar.
+            } finally {
+                r.release()
+            }
+        }
+    }
+
+    Marco("Recortar video", { if (!k.cortando) cerrar() }) { relleno ->
+        Column(Modifier.fillMaxSize().padding(relleno).padding(horizontal = 16.dp).navigationBarsPadding()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                AndroidView(
+                    factory = { x ->
+                        VideoView(x).also { v ->
+                            v.setVideoURI(m.uri)
+                            v.setOnPreparedListener {
+                                reproductor = it
+                                it.seekTo(1, MediaPlayer.SEEK_CLOSEST)
+                            }
+                            v.setOnCompletionListener { andando = false }
+                            v.setOnErrorListener { _, _, _ ->
+                                modelo.mensaje = "Este video no se puede reproducir aquí, pero sí recortar"
+                                true
+                            }
+                            vista = v
+                        }
+                    },
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp))) {
+                tira.forEach { Image(it, null, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Crop) }
+            }
+            RangeSlider(
+                rango,
+                { n ->
+                    val a = n.start.coerceAtMost(dur - 500)
+                    val b = n.endInclusive.coerceAtLeast(a + 500)
+                    if (andando) parar()
+                    // Se muestra el cuadro del lado que se está moviendo.
+                    ir((if (abs(a - rango.start) > .5f) a else b).toLong())
+                    rango = a..b
+                },
+                valueRange = 0f..dur,
+                enabled = !k.cortando,
+            )
+            Row(Modifier.fillMaxWidth()) {
+                Text("De ${tiempo(rango.start.toLong())} a ${tiempo(rango.endInclusive.toLong())}", Modifier.weight(1f))
+                Text("Queda ${tiempo((rango.endInclusive - rango.start).toLong())}", fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(Modifier.height(8.dp))
+            if (k.cortando) {
+                LinearProgressIndicator(progress = { k.avance }, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Apagado("Recortando ${(k.avance * 100).toInt()} % · deja la app abierta", Modifier.weight(1f))
+                    TextButton(onClick = { k.cancelar() }) { Text("Cancelar") }
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            if (andando) parar() else {
+                                val p = punto
+                                if (p < rango.start.toLong() || p > rango.endInclusive.toLong() - 200) ir(rango.start.toLong())
+                                vista?.start()
+                                andando = true
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text(if (andando) "Pausar" else "Ver") }
+                    OutlinedButton(
+                        onClick = {
+                            parar()
+                            sacando = true
+                            val ms = punto
+                            alcance.launch {
+                                modelo.mensaje = try {
+                                    sacarFoto(c, m, ms)
+                                    modelo.recargar()
+                                    "Foto guardada en tu galería"
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    "No pude sacar la foto de este momento"
+                                }
+                                sacando = false
+                            }
+                        },
+                        enabled = !sacando,
+                        modifier = Modifier.weight(1f),
+                    ) { Text(if (sacando) "Guardando…" else "Sacar foto") }
+                }
+                Button(
+                    onClick = {
+                        parar()
+                        k.cortar(m, rango.start.toLong(), rango.endInclusive.toLong()) { uri, error ->
+                            if (uri != null) hecho = uri else modelo.mensaje = error
+                            modelo.recargar()
+                        }
+                    },
+                    enabled = rango.start > 0 || rango.endInclusive < dur,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Guardar recorte") }
+            }
+            Apagado("Se guarda una copia. El original queda igual.", Modifier.padding(vertical = 8.dp))
+        }
+    }
+    hecho?.let { uri ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { hecho = null },
+            title = { Text("Video recortado") },
+            text = { Text("La copia está junto al original en tu galería.") },
+            confirmButton = { TextButton(onClick = { compartir(c, uri, "video/mp4") }) { Text("Compartir") } },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { hecho = null }) { Text("Seguir") }
+                    TextButton(onClick = cerrar) { Text("Listo") }
+                }
+            },
+        )
+    }
+}
+
+private suspend fun sacarFoto(c: android.content.Context, m: Medio, ms: Long) = withContext(Dispatchers.IO) {
+    val r = MediaMetadataRetriever()
+    val b = try {
+        r.setDataSource(c, m.uri)
+        checkNotNull(r.getFrameAtTime(ms * 1000, MediaMetadataRetriever.OPTION_CLOSEST))
+    } finally {
+        r.release()
+    }
+    Taller.escribir(c, "${m.nombre.substringBeforeLast('.')}_foto", m.carpeta, m.momento + ms, b, null)
+}

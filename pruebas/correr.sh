@@ -22,6 +22,11 @@ adb shell am instrument -w $PK.test/androidx.test.runner.AndroidJUnitRunner | te
 adb pull /sdcard/Android/data/$PK/files/capturas/. salida/ || true
 adb shell "ls -l /sdcard/DCIM/Camera/ | grep editada" > salida/editada.txt
 for f in $(adb shell "ls /sdcard/DCIM/Camera/ | grep editada" | tr -d "\r"); do adb pull "/sdcard/DCIM/Camera/$f" salida/final_editada.jpg; done
+adb pull "/sdcard/Download/Limpia Fotos/." salida/
+adb pull "/sdcard/Pictures/Limpia Fotos/." salida/
+adb pull /sdcard/DCIM/Camera/viaje_recortado.mp4 salida/
+adb pull /sdcard/DCIM/Camera/viaje_foto.jpg salida/
+adb shell run-as $PK ls -l files/privada > salida/cofre.txt
 adb shell run-as $PK cat files/huellas.txt > salida/huellas.txt
 adb shell content query --uri content://media/external/images/media --projection _id:_display_name > salida/ids.txt
 adb shell content query --uri content://media/external/video/media --projection _display_name:_size:width:height:duration:datetaken > salida/videos.txt

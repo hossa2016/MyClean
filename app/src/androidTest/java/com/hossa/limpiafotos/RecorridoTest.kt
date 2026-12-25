@@ -72,6 +72,50 @@ class RecorridoTest {
             Thread.sleep(1500)
             foto("10_${p.name}")
         }
+        paso("collage") {
+            ir(Pantalla.Collage)
+            elegirFotos(3)
+            tocar("Armar collage")
+            Thread.sleep(2500)
+            foto("80_collage")
+            tocar("Guardar")
+            d.wait(Until.hasObject(By.text("Collage guardado")), 20000)
+            foto("81_collage_listo")
+            tocar("Listo")
+        }
+        paso("pdf") {
+            ir(Pantalla.Pdf)
+            elegirFotos(3)
+            tocar("Seguir")
+            Thread.sleep(1000)
+            tocar("Documento")
+            foto("82_pdf")
+            tocar("Crear PDF")
+            d.wait(Until.hasObject(By.text("PDF creado")), 30000)
+            foto("83_pdf_listo")
+            tocar("Listo")
+        }
+        paso("cortar") {
+            ir(Pantalla.Cortar)
+            for (intento in 1..5) try {
+                d.wait(Until.findObject(By.desc("viaje.mp4")), 5000).click()
+                break
+            } catch (e: StaleObjectException) {
+                Thread.sleep(1000)
+            }
+            Thread.sleep(3500)
+            val w = d.displayWidth
+            val y = d.findObject(By.textStartsWith("De 0:0")).visibleBounds.top - 60
+            d.swipe(w * 5 / 100, y, w * 30 / 100, y, 40)
+            Thread.sleep(1500)
+            foto("84_cortar")
+            tocar("Sacar foto")
+            Thread.sleep(2500)
+            tocar("Guardar recorte")
+            d.wait(Until.hasObject(By.text("Video recortado")), 120000)
+            foto("85_cortado")
+            tocar("Listo")
+        }
         paso("editor") {
             ir(Pantalla.Editar)
             foto("70_elegir")
@@ -186,11 +230,61 @@ class RecorridoTest {
             ir(Pantalla.Historial)
             foto("50_historial")
         }
+        paso("privada") {
+            d.executeShellCommand("locksettings set-pin 1234")
+            ir(Pantalla.Privada)
+            foto("90_privada")
+            tocar("Abrir")
+            Thread.sleep(2500)
+            pin()
+            tocar("Agregar fotos")
+            elegirFotos(2)
+            tocar("Esconder")
+            Thread.sleep(3000)
+            permitir()
+            anotar("tras esconder: ${d.wait(Until.hasObject(By.textStartsWith("2 fotos")), 8000)}")
+            // Al salir de la app se tiene que cerrar sola.
+            d.pressHome()
+            Thread.sleep(1500)
+            ir(Pantalla.Privada)
+            anotar("vuelve a pedir huella: ${d.hasObject(By.text("Abrir"))}")
+            tocar("Abrir")
+            Thread.sleep(2500)
+            pin()
+            d.wait(Until.findObjects(By.descContains(".jpg")), 5000).first().click()
+            Thread.sleep(1500)
+            tocar("Marcar")
+            tocar("Devolver a la galería")
+            anotar("tras devolver: ${d.wait(Until.hasObject(By.textStartsWith("1 foto.")), 8000)}")
+            d.pressBack()
+            Thread.sleep(800)
+            d.executeShellCommand("locksettings clear --old 1234")
+        }
         paso("final") {
             ir(Pantalla.Inicio)
             foto("60_inicio_final")
         }
         File(dir, "fallos.txt").writeText(fallos.joinToString("\n").ifEmpty { "ninguno" })
+    }
+
+    private fun anotar(t: String) = File(dir, "privada.txt").appendText(t + "\n")
+
+    private fun pin() {
+        d.executeShellCommand("input text 1234")
+        Thread.sleep(500)
+        d.executeShellCommand("input keyevent 66")
+        Thread.sleep(2500)
+    }
+
+    private fun elegirFotos(n: Int) {
+        for (intento in 1..5) try {
+            val fotos = d.wait(Until.findObjects(By.descContains(".jpg")), 6000)
+            val nombres = fotos.map { it.contentDescription }.distinct().take(n)
+            nombres.forEach { d.findObject(By.desc(it)).click(); Thread.sleep(500) }
+            return
+        } catch (e: StaleObjectException) {
+            Thread.sleep(1000)
+        }
     }
 
     private fun permitir() {
