@@ -77,7 +77,7 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
     }
 
     if (modelo.avance != null || !modelo.cargado) {
-        Marco("Limpieza guiada", modelo::atras) { r ->
+        Marco("Limpieza", modelo::atras) { r ->
             Vacio(r, "Revisando tus fotos… ${((modelo.avance ?: 0f) * 100).toInt()} %")
         }
         return
@@ -100,7 +100,7 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
     }
 
     Marco(
-        "Limpieza guiada", salir,
+        "Limpieza", salir,
         acciones = { if (paso != null) TextButton(onClick = seguir) { Text(if (hay(paso)) "Saltar" else "Seguir") } },
         abajo = {
             Column(

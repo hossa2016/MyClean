@@ -1,4 +1,4 @@
-import os, random, subprocess, urllib.request
+import datetime, os, random, shutil, subprocess, urllib.request
 from PIL import Image, ImageFilter, ImageEnhance, ImageDraw
 os.makedirs('m/DCIM/Camera', exist_ok=True); os.makedirs('m/DCIM/Screenshots', exist_ok=True)
 W='m/Android/media/com.whatsapp/WhatsApp/Media/'
@@ -35,10 +35,12 @@ def con_exif(origen, destino, fecha, lugar=False):
     ex[0x0132] = fecha
     if lugar: ex[0x8825] = {1: 'N', 2: (4.0, 36.0, 35.0), 3: 'W', 4: (74.0, 4.0, 54.0)}
     im.save(destino, exif=ex, quality=90)
-import datetime
+    t = datetime.datetime.strptime(fecha, '%Y:%m:%d %H:%M:%S').replace(tzinfo=datetime.timezone.utc).timestamp()
+    os.utime(destino, (t, t))
 hoy = datetime.datetime.now(datetime.timezone.utc)
 con_exif(C+'foto15.jpg', C+'gps.jpg', '2026:03:04 10:00:00', True)
 for a, f in ((2025, 'foto16'), (2023, 'foto17'), (2023, 'foto18')):
     con_exif(f'{C}{f}.jpg', f'{C}recuerdo{a}_{f}.jpg', f'{a}:{hoy.month:02}:{hoy.day:02} 12:00:00')
-ff('-i', C+'viaje.mp4', '-c', 'copy', '-metadata', 'location=+04.6097-074.0817/', '-metadata', 'location-eng=+04.6097-074.0817/', 'm/v.mp4'); os.replace('m/v.mp4', C+'viaje.mp4')
+ff('-i', C+'viaje.mp4', '-c', 'copy', '-metadata', 'location=+04.6097-074.0817/', '-metadata', 'location-eng=+04.6097-074.0817/', '-f', 'mov', 'm/v.mp4'); os.replace('m/v.mp4', C+'viaje.mp4')
+shutil.copy(C+'foto19.jpg', f'{W}WhatsApp Images/IMG-2022{hoy.month:02}{hoy.day:02}-WA0001.jpg')
 for i in range(1, 6): os.utime(f'm/DCIM/Screenshots/Screenshot_2026010{i}.png', (1767600000, 1767600000))

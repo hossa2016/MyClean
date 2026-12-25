@@ -129,4 +129,20 @@ class NuevasTest {
         assertEquals(TipoCodigo.Texto, Codigos.entender("javascript:alert(1)").tipo)
         assertEquals(TipoCodigo.Texto, Codigos.entender("Mesa 4").tipo)
     }
+
+    @Test
+    fun leeLaFechaDelNombre() {
+        val z = java.time.ZoneId.of("America/Bogota")
+        val hoy = java.time.LocalDate.of(2026, 12, 25)
+        fun f(n: String) = FechaNombre.leer(n, z, hoy)?.let { java.time.Instant.ofEpochMilli(it).atZone(z).toLocalDateTime().toString() }
+        assertEquals("2023-05-12T18:15:30", f("IMG_20230512_181530.jpg"))
+        assertEquals("2023-05-12T18:15:30", f("IMG_20230512_181530123_HDR.jpg"))
+        assertEquals("2022-01-31T12:00", f("IMG-20220131-WA0007.jpg"))
+        assertEquals("2024-02-29T09:08:07", f("Screenshot_2024-02-29-09-08-07-123_com.app.jpg"))
+        assertNull(f("20231399_foto.jpg"))
+        assertNull(f("IMG_20291231_101010.jpg"))
+        assertNull(f("foto 573001234567.jpg"))
+        assertNull(f("1703512345678.jpg"))
+        assertNull(f("DSC01234.jpg"))
+    }
 }

@@ -122,7 +122,7 @@ object Biblioteca {
                     uri = ContentUris.withAppendedId(base, id),
                     nombre = c.getString(1).orEmpty(),
                     peso = c.getLong(2),
-                    momento = if (tomada > 0) tomada else modificado * 1000,
+                    momento = if (tomada > 0) tomada else FechaNombre.leer(c.getString(1).orEmpty()) ?: (modificado * 1000),
                     modificado = modificado,
                     pixeles = c.getLong(5) * c.getLong(6),
                     carpeta = c.getString(7).orEmpty(),

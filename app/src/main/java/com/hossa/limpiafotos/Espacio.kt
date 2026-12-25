@@ -2,6 +2,10 @@ package com.hossa.limpiafotos
 
 import java.io.File
 import java.io.RandomAccessFile
+import java.time.DateTimeException
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -152,6 +156,35 @@ object FechaMp4 {
             if (largo < cabeza) return null
             if (nombre == tipo) return p + cabeza to p + largo
             p += largo
+        }
+        return null
+    }
+}
+
+/**
+ * La fecha que traen los nombres como IMG_20230512_181500 o IMG-20230512-WA0001. Android no guarda
+ * cuándo se tomaron las fotos copiadas o recibidas por WhatsApp, y sin esto parecerían de hoy.
+ */
+object FechaNombre {
+    private val forma = Regex(
+        "(?<![0-9])((?:19|20)[0-9]{2})[-_.]?([0-9]{2})[-_.]?([0-9]{2})(?:[-_ .T]+([0-9]{2})[-_.:]?([0-9]{2})[-_.:]?([0-9]{2}))?(?![0-9]{5})",
+    )
+
+    fun leer(nombre: String, zona: ZoneId = ZoneId.systemDefault(), hoy: LocalDate = LocalDate.now(zona)): Long? {
+        for (m in forma.findAll(nombre)) {
+            val (a, me, d, h, mi, s) = m.destructured
+            val fecha = try {
+                LocalDate.of(a.toInt(), me.toInt(), d.toInt())
+            } catch (e: DateTimeException) {
+                continue
+            }
+            if (fecha.year < 1990 || fecha.isAfter(hoy)) continue
+            val hora = try {
+                if (h.isEmpty()) LocalTime.NOON else LocalTime.of(h.toInt(), mi.toInt(), s.toInt())
+            } catch (e: DateTimeException) {
+                LocalTime.NOON
+            }
+            return fecha.atTime(hora).atZone(zona).toInstant().toEpochMilli()
         }
         return null
     }

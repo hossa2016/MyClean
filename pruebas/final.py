@@ -32,6 +32,16 @@ def foto(n): open(f'salida/{n}.png', 'wb').write(sh('exec-out', 'screencap', '-p
 ir('Inicio'); time.sleep(12); foto('F1_inicio')
 for p in ['Guiada', 'Bateria', 'SinUsar', 'WhatsApp', 'Mapa', 'Historial', 'Recuerdos', 'Collage', 'Editar', 'Escaner']:
     ir(p); time.sleep(2); vivo = sh('shell', 'pidof', PK).strip(); print(p, 'vivo' if vivo else 'SE CERRÓ'); foto('F2_' + p)
+from PIL import Image
+import io
+ir('Escaner')
+for i in range(12):
+    time.sleep(3)
+    m = Image.open(io.BytesIO(sh('exec-out', 'screencap', '-p'))).convert('L').resize((40, 88)).crop((4, 30, 36, 55))
+    v = sum(m.getdata()) / (32 * 25)
+    print('cámara', i, round(v)); 
+    if v > 25: break
+foto('F4_escaner'); print(sh('shell', 'logcat -d | grep -E "CameraX|Camera2|CameraStateMachine|CameraController" | grep -E " [WE] " | tail -25').decode())
 ir('Privada'); sh('shell', 'locksettings', 'set-pin', '1234')
 tocar('Abrir'); time.sleep(2); sh('shell', 'input', 'text', '1234'); sh('shell', 'input', 'keyevent', '66'); time.sleep(4)
 print('carpeta privada tras actualizar:', [x for x, _ in nodos() if 'guardada' in x or 'leer' in x])
