@@ -86,14 +86,14 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
     // El último paso con algo ya limpio no se salta, para que se vea que quedó listo.
     var visto by remember { mutableStateOf<Paso?>(null) }
     if (paso != null && !hay(paso) && visto != paso) {
-        LaunchedEffect(paso) { modelo.pasoGuia++ }
+        LaunchedEffect(paso) { modelo.pasoGuia += 1 }
         return
     }
     LaunchedEffect(paso) {
         visto = paso
         if (paso == Paso.Capturas) modelo.marcarTodas(Pantalla.Capturas, capturas)
     }
-    val seguir = { modelo.pasoGuia++ }
+    val seguir = { modelo.pasoGuia += 1 }
     val salir = {
         modelo.pasoGuia = 0
         modelo.atras()

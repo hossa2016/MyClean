@@ -6,7 +6,7 @@ adb shell settings put system screen_off_timeout 1800000
 adb push m /data/local/tmp/ > /dev/null
 for i in 1 2 3 4 5 6 7 8 9 10; do
   sleep 6
-  adb shell 'cp -r /data/local/tmp/m/DCIM /data/local/tmp/m/Download /sdcard/ && mkdir -p /sdcard/Android/media && cp -r /data/local/tmp/m/Android/media/com.whatsapp /sdcard/Android/media/ && echo copiado' | grep copiado && break
+  adb shell 'cp -rp /data/local/tmp/m/DCIM /data/local/tmp/m/Download /sdcard/ && mkdir -p /sdcard/Android/media && cp -r /data/local/tmp/m/Android/media/com.whatsapp /sdcard/Android/media/ && echo copiado' | grep copiado && break
 done
 adb shell rm -rf /data/local/tmp/m
 adb shell 'find /sdcard/DCIM /sdcard/Download /sdcard/Android/media -type f | wc -l'
@@ -36,4 +36,13 @@ adb shell run-as $PK cat files/huellas.txt > salida/huellas.txt
 adb shell content query --uri content://media/external/images/media --projection _id:_display_name > salida/ids.txt
 adb shell content query --uri content://media/external/video/media --projection _display_name:_size:width:height:duration:datetaken > salida/videos.txt
 adb logcat -d '*:E' | grep -A25 -E "FATAL|$PK" | tail -150 > salida/errores.txt
+
+# ---- La versión final, instalada encima: debe conservar la carpeta privada y no fallar al estar reducida.
+adb logcat -c
+adb install -r -g app/build/outputs/apk/release/app-release.apk | tee salida/final.txt
+adb shell appops set $PK MANAGE_EXTERNAL_STORAGE allow
+adb shell appops set $PK GET_USAGE_STATS allow
+python3 pruebas/final.py 2>&1 | tee -a salida/final.txt
+adb shell run-as $PK ls 2>&1 | head -2 | tee -a salida/final.txt
+adb logcat -d '*:E' | grep -A25 -E "FATAL" | tail -80 > salida/errores_final.txt
 true

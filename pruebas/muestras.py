@@ -27,3 +27,18 @@ open(W+'WhatsApp Voice Notes/202612/PTT-1.opus','wb').write(os.urandom(400000))
 open(W+'WhatsApp Documents/contrato.pdf','wb').write(os.urandom(900000))
 open('m/Download/instalador.apk','wb').write(os.urandom(30_000_000))
 open('m/Download/viejo.zip','wb').write(os.urandom(12_000_000))
+
+# ubicación y fechas de otros años
+def con_exif(origen, destino, fecha, lugar=False):
+    im = Image.open(origen); ex = Image.Exif()
+    ex[0x8769] = {0x9003: fecha}
+    ex[0x0132] = fecha
+    if lugar: ex[0x8825] = {1: 'N', 2: (4.0, 36.0, 35.0), 3: 'W', 4: (74.0, 4.0, 54.0)}
+    im.save(destino, exif=ex, quality=90)
+import datetime
+hoy = datetime.datetime.now(datetime.timezone.utc)
+con_exif(C+'foto15.jpg', C+'gps.jpg', '2026:03:04 10:00:00', True)
+for a, f in ((2025, 'foto16'), (2023, 'foto17'), (2023, 'foto18')):
+    con_exif(f'{C}{f}.jpg', f'{C}recuerdo{a}_{f}.jpg', f'{a}:{hoy.month:02}:{hoy.day:02} 12:00:00')
+ff('-i', C+'viaje.mp4', '-c', 'copy', '-metadata', 'location=+04.6097-074.0817/', '-metadata', 'location-eng=+04.6097-074.0817/', 'm/v.mp4'); os.replace('m/v.mp4', C+'viaje.mp4')
+for i in range(1, 6): os.utime(f'm/DCIM/Screenshots/Screenshot_2026010{i}.png', (1767600000, 1767600000))

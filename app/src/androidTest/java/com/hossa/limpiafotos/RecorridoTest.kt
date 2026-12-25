@@ -10,6 +10,13 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.MultiFormatWriter
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -79,6 +86,125 @@ class RecorridoTest {
             ir(p)
             Thread.sleep(1500)
             foto("10_${p.name}")
+        }
+        paso("codigos") {
+            val texto = "https://www.menu-elcorral.com/carta?mesa=4"
+            val m = MultiFormatWriter().encode(texto, BarcodeFormat.QR_CODE, 420, 420)
+            for ((nombre, claro, oscuro) in listOf(Triple("normal", Color.WHITE, Color.BLACK), Triple("al revés", Color.BLACK, Color.WHITE))) {
+                // Torcido y con fondo, como en una mesa.
+                val b = Bitmap.createBitmap(900, 900, Bitmap.Config.ARGB_8888)
+                b.eraseColor(claro)
+                val qr = Bitmap.createBitmap(420, 420, Bitmap.Config.ARGB_8888)
+                for (y in 0 until 420) for (x in 0 until 420) qr.setPixel(x, y, if (m[x, y]) oscuro else claro)
+                Canvas(b).apply { rotate(17f, 450f, 450f); drawBitmap(qr, 240f, 240f, null) }
+                anotar("QR $nombre: ${leerCodigo(b) == texto}")
+            }
+            val hoja = Bitmap.createBitmap(900, 1200, Bitmap.Config.ARGB_8888)
+            hoja.eraseColor(Color.rgb(70, 55, 45))
+            Canvas(hoja).drawPath(
+                Path().apply { moveTo(180f, 150f); lineTo(760f, 210f); lineTo(700f, 1050f); lineTo(120f, 960f); close() },
+                Paint().apply { color = Color.rgb(235, 232, 225) },
+            )
+            val q = buscarHoja(hoja)
+            val recta = q?.let { enderezar(hoja, it) }
+            anotar("hoja: ${q?.map { "%.2f,%.2f".format(it.x, it.y) }} -> ${recta?.width}x${recta?.height}, centro claro ${recta != null && Color.red(recta.getPixel(recta.width / 2, recta.height / 2)) > 200}")
+            c.getSharedPreferences("limpia", 0).edit().putString("codigos", "https://bancolombia.com@malo.com/x\u0001$texto").commit()
+            ir(Pantalla.Escaner)
+            Thread.sleep(4000)
+            foto("60_escaner")
+            d.findObject(By.desc("Últimos códigos")).click()
+            Thread.sleep(800)
+            tocar("menu-elcorral")
+            foto("61_menu")
+            tocar("Leer otro")
+            d.findObject(By.desc("Últimos códigos")).click()
+            Thread.sleep(800)
+            tocar("malo.com")
+            foto("62_falso")
+            tocar("Leer otro")
+            tocar("Documento")
+            d.findObject(By.desc("Tomar foto")).click()
+            d.wait(Until.hasObject(By.text("Usar página")), 20000)
+            Thread.sleep(1500)
+            foto("63_esquinas")
+            tocar("Usar página")
+            Thread.sleep(3000)
+            d.findObject(By.desc("Terminar")).click()
+            Thread.sleep(1000)
+            foto("64_documento")
+            tocar("Crear PDF")
+            anotar("escaneo a PDF: ${d.wait(Until.hasObject(By.text("PDF creado")), 30000)}")
+            tocar("Listo")
+        }
+        paso("copia privada") {
+            val r = c.contentResolver
+            val cofre = Cofre(c)
+            val todos = Biblioteca.leer(r)
+            val dos = listOf(todos.first { it.nombre == "gps.jpg" }, todos.first { it.nombre == "viaje.mp4" })
+            dos.forEach { cofre.meter(it) }
+            anotar("copiadas: ${cofre.exportar("mi clave larga") { }}")
+            cofre.lista().forEach { cofre.borrar(it.clave) }
+            val uri = r.query(
+                android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf("_id"), "_display_name like '%.lfcopia'", null, null,
+            )!!.use { it.moveToFirst(); android.content.ContentUris.withAppendedId(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, it.getLong(0)) }
+            anotar("contraseña mala: " + try { cofre.importar(uri, "otra") { }; "ENTRÓ" } catch (e: IllegalStateException) { e.message })
+            anotar("recuperadas: ${cofre.importar(uri, "mi clave larga") { }}; otra vez: ${cofre.importar(uri, "mi clave larga") { }}")
+            val v = cofre.lista().first { it.esVideo }
+            val l = cofre.lector(v)
+            val mr = android.media.MediaMetadataRetriever()
+            mr.setDataSource(object : android.media.MediaDataSource() {
+                override fun readAt(p: Long, b: ByteArray, o: Int, n: Int) = if (n == 0) 0 else l.leer(p, b, o, n)
+                override fun getSize() = l.largo
+                override fun close() = Unit
+            })
+            anotar("video privado se lee: ${mr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)} ms, ubicación ${mr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_LOCATION)}")
+            val fuera = File(c.getExternalFilesDir(null), "x").apply { mkdirs() }
+            cofre.lista().forEach { e -> r.delete(dos.first { it.nombre == e.nombre }.uri, null, null); cofre.sacar(e) }
+            fuera.delete()
+            anotar("quedan en la carpeta: ${cofre.lista().size}")
+            val gps = Biblioteca.leer(r).first { it.nombre.startsWith("gps") }
+            val lugar = FloatArray(2)
+            r.openInputStream(conUbicacion(c, gps.uri))!!.use { android.media.ExifInterface(it).getLatLong(lugar) }
+            anotar("ubicación tras esconder y devolver: ${lugar.toList()}")
+        }
+        paso("archivos") {
+            val f = File("/sdcard/Download/viejo.zip")
+            ir(Pantalla.Archivos)
+            Thread.sleep(2500)
+            tocar("viejo.zip")
+            tocar("A la papelera")
+            Thread.sleep(1500)
+            anotar("zip fuera de su carpeta: ${!f.exists()}")
+            ir(Pantalla.Papelera)
+            tocar("Archivos ·")
+            foto("65_papelera_archivos")
+            tocar("Todos")
+            tocar("Restaurar")
+            Thread.sleep(1500)
+            anotar("zip de vuelta: ${f.exists()} ${f.length()}")
+        }
+        paso("guiada") {
+            ir(Pantalla.Guiada)
+            Thread.sleep(1500)
+            foto("66_guia_copias")
+            tocar("A la papelera")
+            permitir()
+            foto("67_guia_hecho")
+            tocar("Seguir")
+            Thread.sleep(800)
+            foto("68_guia_capturas")
+            tocar("Saltar")
+            tocar("Saltar")
+            Thread.sleep(1500)
+            foto("69_guia_whatsapp")
+            tocar("Saltar")
+            Thread.sleep(800)
+            foto("69b_guia_papelera")
+            tocar("Saltar")
+            Thread.sleep(800)
+            foto("69c_guia_fin")
+            ir(Pantalla.Recuerdos)
+            foto("69d_recuerdos")
         }
         paso("collage") {
             ir(Pantalla.Collage)
@@ -251,12 +377,12 @@ class RecorridoTest {
             tocar("Abrir")
             Thread.sleep(2500)
             pin()
-            tocar("Agregar fotos")
+            tocar("Agregar")
             elegirFotos(2)
             tocar("Esconder")
             Thread.sleep(3000)
             permitir()
-            anotar("tras esconder: ${d.wait(Until.hasObject(By.textStartsWith("2 fotos")), 8000)}")
+            anotar("tras esconder: ${d.wait(Until.hasObject(By.textStartsWith("2 guardadas")), 8000)}")
             // Al salir de la app se tiene que cerrar sola.
             anotar("antes de salir, cerrada: ${cerrada()}")
             d.pressHome()
@@ -271,7 +397,7 @@ class RecorridoTest {
             Thread.sleep(1500)
             tocar("Marcar")
             tocar("Devolver a la galería")
-            anotar("tras devolver: ${d.wait(Until.hasObject(By.textStartsWith("1 foto.")), 8000)}")
+            anotar("tras devolver: ${d.wait(Until.hasObject(By.textStartsWith("1 guardada")), 8000)}")
             d.pressBack()
             Thread.sleep(800)
             d.executeShellCommand("locksettings clear --old 1234")

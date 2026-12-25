@@ -134,7 +134,7 @@ private fun leerCodigo(i: ImageProxy): String? {
     return leerCodigo(PlanarYUVLuminanceSource(parejo, p.rowStride, i.height, 0, 0, i.width, i.height, false))
 }
 
-private fun leerCodigo(b: Bitmap): String? {
+internal fun leerCodigo(b: Bitmap): String? {
     val p = IntArray(b.width * b.height)
     b.getPixels(p, 0, b.width, 0, 0, b.width, b.height)
     return leerCodigo(RGBLuminanceSource(b.width, b.height, p))
@@ -156,7 +156,7 @@ private object Leidos {
 
 // ---------- Hojas ----------
 
-private fun buscarHoja(b: Bitmap): List<Punto>? {
+internal fun buscarHoja(b: Bitmap): List<Punto>? {
     val k = 260f / max(b.width, b.height)
     val chica = Bitmap.createScaledBitmap(b, max(8, (b.width * k).toInt()), max(8, (b.height * k).toInt()), true)
     val p = IntArray(chica.width * chica.height)
@@ -165,7 +165,7 @@ private fun buscarHoja(b: Bitmap): List<Punto>? {
     return Hoja.buscar(gris, chica.width, chica.height)
 }
 
-private fun enderezar(b: Bitmap, q: List<Punto>): Bitmap {
+internal fun enderezar(b: Bitmap, q: List<Punto>): Bitmap {
     val (w, h) = Hoja.medida(q, b.width, b.height)
     val desde = q.flatMap { listOf(it.x * b.width, it.y * b.height) }.toFloatArray()
     val hasta = floatArrayOf(0f, 0f, w.toFloat(), 0f, w.toFloat(), h.toFloat(), 0f, h.toFloat())
