@@ -64,6 +64,10 @@ class RecorridoTest {
         d.wait(Until.gone(By.textContains("Comparando")), 120000)
         Thread.sleep(3000)
         foto("01_inicio")
+        d.swipe(d.displayWidth / 2, d.displayHeight * 8 / 10, d.displayWidth / 2, d.displayHeight * 2 / 10, 20)
+        foto("02_inicio_medio")
+        d.swipe(d.displayWidth / 2, d.displayHeight * 8 / 10, d.displayWidth / 2, d.displayHeight * 1 / 10, 15)
+        foto("03_inicio_fondo")
         for (p in listOf(
             Pantalla.Duplicadas, Pantalla.Videos, Pantalla.Capturas, Pantalla.Borrosas, Pantalla.Deslizar,
             Pantalla.WhatsApp, Pantalla.SinUsar, Pantalla.Archivos, Pantalla.Bateria,
@@ -131,8 +135,8 @@ class RecorridoTest {
             Thread.sleep(2500)
             foto("71_editor")
             tocar("Mejorar foto")
-            Thread.sleep(400)
-            foto("71b_barrido")
+            d.takeScreenshot(File(dir, "71b_barrido.png"), 0.5f, 90)
+            d.takeScreenshot(File(dir, "71c_barrido.png"), 0.5f, 90)
             Thread.sleep(1500)
             foto("72_mejorada")
             tocar("Filtros")

@@ -49,7 +49,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -414,7 +413,7 @@ fun Collage(modelo: Modelo) {
                         Slider(estilo.espacio, { estilo = estilo.copy(espacio = it) }, valueRange = 0f..(.08f))
                     }
                     Column(Modifier.weight(1f)) {
-                        Apagado("Esquinas redondas")
+                        Apagado("Esquinas")
                         Slider(estilo.redondo, { estilo = estilo.copy(redondo = it) }, valueRange = 0f..(.12f))
                     }
                 }
@@ -566,8 +565,9 @@ fun FotosAPdf(modelo: Modelo) {
                     ) {
                         Foto(m, 256, Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)), ContentScale.Crop)
                         Text("Página ${i + 1}", Modifier.weight(1f).padding(start = 12.dp), fontWeight = FontWeight.SemiBold)
-                        TextButton(onClick = { mover(i, i - 1) }, enabled = i > 0) { Text("Subir") }
-                        TextButton(onClick = { mover(i, i + 1) }, enabled = i < paginas.lastIndex) { Text("Bajar") }
+                        BotonIcono(Iconos.subir, "Subir", { mover(i, i - 1) }, enabled = i > 0, lado = 40.dp)
+                        Spacer(Modifier.size(8.dp))
+                        BotonIcono(Iconos.bajar, "Bajar", { mover(i, i + 1) }, enabled = i < paginas.lastIndex, lado = 40.dp)
                     }
                 }
             }

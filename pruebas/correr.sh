@@ -20,6 +20,7 @@ adb shell appops set $PK GET_USAGE_STATS allow
 # Como el teléfono de Hernán: pantalla más angosta y letra grande.
 adb shell wm density 457
 adb shell settings put system font_scale 1.6
+adb shell settings put global animator_duration_scale 1
 sleep 3
 adb logcat -c
 adb shell am instrument -w $PK.test/androidx.test.runner.AndroidJUnitRunner | tee salida/resultado.txt

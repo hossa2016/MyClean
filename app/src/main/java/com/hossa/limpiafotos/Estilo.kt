@@ -191,7 +191,7 @@ fun Anillo(partes: List<Parte>, total: Long, modifier: Modifier, centro: @Compos
 
 @Composable
 fun Leyenda(partes: List<Parte>) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+    LetraContenida(1.2f) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         partes.forEach { p ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -201,7 +201,7 @@ fun Leyenda(partes: List<Parte>) {
                 Text(peso(p.bytes), fontWeight = FontWeight.SemiBold)
             }
         }
-    }
+    } }
 }
 
 class Barra(val etiqueta: String, val valor: Long, val texto: String)
@@ -210,7 +210,8 @@ class Barra(val etiqueta: String, val valor: Long, val texto: String)
 @Composable
 fun Barras(barras: List<Barra>, elegida: Int?, alto: Dp, color: Color, elegir: ((Int) -> Unit)?) {
     val mayor = max(1L, barras.maxOfOrNull { it.valor } ?: 1L)
-    Row(Modifier.fillMaxWidth().height(alto), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Con letra más grande el número se corta y pierde la unidad.
+    LetraContenida(1f) { Row(Modifier.fillMaxWidth().height(alto), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         barras.forEachIndexed { i, b ->
             val parte by animateFloatAsState(b.valor.toFloat() / mayor, tween(500), label = "barra")
             val viva = elegida == null || elegida == i
@@ -236,7 +237,7 @@ fun Barras(barras: List<Barra>, elegida: Int?, alto: Dp, color: Color, elegir: (
                 Text(b.etiqueta, maxLines = 1, style = MaterialTheme.typography.labelSmall)
             }
         }
-    }
+    } }
 }
 
 /** Contador que sube al terminar una limpieza, con toques de vibración. */

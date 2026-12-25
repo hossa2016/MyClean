@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,13 +32,13 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -223,13 +224,13 @@ fun Mapa(volver: () -> Unit) {
                                 }
                                 .padding(10.dp),
                         ) {
-                            if (q.ancho.toDp() > 56.dp && q.alto.toDp() > 34.dp) {
+                            if (q.ancho.toDp() > 56.dp && q.alto.toDp() > 34.dp) LetraContenida(1.1f) {
                                 Text(
                                     n.nombre, color = Color.White, fontWeight = FontWeight.SemiBold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                                 if (q.alto.toDp() > 58.dp) {
-                                    Text(peso(n.peso), color = Color.White, style = MaterialTheme.typography.bodySmall)
+                                    Text(peso(n.peso), maxLines = 1, color = Color.White, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }
@@ -395,7 +396,7 @@ fun Comprimir(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
                         "Crea una copia más liviana y conserva la fecha. El original no se toca hasta que tú lo " +
                             "mandes a la papelera. Baja algo la calidad y la copia puede perder la ubicación.",
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Calidad.entries.forEach { q -> FilterChip(calidad == q, { calidad = q }, { Text(q.texto) }) }
                     }
                     if (lista.isEmpty()) Text("No hay videos que valga la pena comprimir")

@@ -33,7 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -315,8 +314,7 @@ fun Bateria(volver: () -> Unit) {
                         "porcentaje exacto de batería; ese está en Ajustes.",
                 )
                 TextButton(
-                    onClick = { abrir(c, Intent(Intent.ACTION_POWER_USAGE_SUMMARY), "Ábrelo desde Ajustes, en Batería") },
-                    contentPadding = PaddingValues(0.dp),
+                    onClick = { abrir(c, Intent(Intent.ACTION_POWER_USAGE_SUMMARY), "Ábrelo desde Ajustes, en Batería") }
                 ) { Text("Ver batería en Ajustes") }
             }
             if (lista == null) item { Text("Leyendo…") }

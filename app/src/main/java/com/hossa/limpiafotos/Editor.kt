@@ -48,7 +48,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -120,6 +119,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.delay
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.drawscope.clipPath
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -621,7 +622,16 @@ private fun Lienzo(
             scaleY = zoom.escala
             translationX = zoom.corrida.x
             translationY = zoom.corrida.y
-        }.padding(14.dp)
+        }.padding(14.dp).drawWithContent {
+            if (recortando) {
+                drawContent()
+            } else {
+                val l = lugar(encuadre()).translate(Offset(-margen, -margen))
+                clipPath(Path().apply { addRoundRect(RoundRect(l, CornerRadius(20.dp.toPx()))) }) {
+                    this@drawWithContent.drawContent()
+                }
+            }
+        }
         val brillo = MaterialTheme.colorScheme.primary
         if (previa != null) Image(previa, null, capa, contentScale = ContentScale.Fit)
         if (vista != null) Image(

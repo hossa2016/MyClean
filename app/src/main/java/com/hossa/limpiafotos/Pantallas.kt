@@ -56,7 +56,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -426,20 +425,11 @@ private fun Grupos(
                 }
                 items(grupos, key = { it.first().id }) { g ->
                     Column {
-                        Row(
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "${g.size} · ${peso(g.total())}",
-                                Modifier.weight(1f),
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            if (p == Pantalla.Parecidas) {
-                                TextButton(onClick = { comparando = g }) { Text("Comparar") }
-                                TextButton(onClick = { modelo.marcarMenosLaMejor(g) }) { Text("Dejar la mejor") }
-                            }
-                        }
+                        Text(
+                            "${g.size} iguales · ${peso(g.total())}".let { if (p == Pantalla.Parecidas) it.replace("iguales", "parecidas") else it },
+                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            fontWeight = FontWeight.SemiBold,
+                        )
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -450,6 +440,13 @@ private fun Grupos(
                                     Modifier.size(132.dp), { ampliar(m) },
                                 ) { modelo.alternar(p, m) }
                             }
+                        }
+                        if (p == Pantalla.Parecidas) Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            TextButton(onClick = { comparando = g }) { Text("Comparar") }
+                            TextButton(onClick = { modelo.marcarMenosLaMejor(g) }) { Text("Dejar la mejor") }
                         }
                     }
                 }
@@ -504,7 +501,7 @@ private fun Celda(
         } else {
             peso(m.peso)
         }
-        Text(
+        LetraContenida(1f) { Text(
             pie,
             Modifier.align(Alignment.BottomStart).padding(6.dp)
                 .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
@@ -512,7 +509,7 @@ private fun Celda(
             color = Color.White,
             maxLines = 1,
             style = MaterialTheme.typography.labelSmall,
-        )
+        ) }
     }
 }
 
@@ -573,9 +570,7 @@ private fun Deslizar(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
         "${cola.size} por revisar",
         volver = { modelo.pantalla = Pantalla.Inicio },
         acciones = {
-            TextButton(onClick = { modelo.deshacer() }, enabled = modelo.historial.isNotEmpty()) {
-                Text("Deshacer")
-            }
+            BotonIcono(Iconos.deshacer, "Deshacer", { modelo.deshacer() }, enabled = modelo.historial.isNotEmpty())
         },
         abajo = { BarraBorrar(modelo, p, modelo.medios, ejecutar) },
     ) { relleno ->

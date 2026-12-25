@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -94,10 +95,11 @@ private fun Contenido(color: Color, grande: Boolean, contenido: @Composable RowS
             fontSize = if (grande) 16.sp else 14.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
         ),
     ) {
-        Row(
+        // Más allá de este tamaño el texto ya no cabe en un botón y se parte.
+        LetraContenida(1.3f) { Row(
             modifier, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically, content = contenido,
-        )
+        ) }
     }
 }
 
@@ -144,17 +146,45 @@ fun OutlinedButton(
 fun FilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier) {
     val toque = remember { MutableInteractionSource() }
     val oscuro = isSystemInDarkTheme()
+    val blanco = Color.White
+    // La misma cadena de capas en los dos estados: solo cambian los colores.
+    val fondo = if (selected) brillo()
+    else if (oscuro) listOf(blanco.copy(alpha = .15f), blanco.copy(alpha = .05f))
+    else listOf(blanco.copy(alpha = .80f), blanco.copy(alpha = .50f))
+    val borde = if (selected) listOf(blanco.copy(alpha = .75f), blanco.copy(alpha = .20f))
+    else if (oscuro) listOf(blanco.copy(alpha = .45f), blanco.copy(alpha = .10f))
+    else listOf(blanco, Color(0x33809A92))
     Contenido(
-        if (selected) if (oscuro) Color(0xFF00352D) else Color.White else MaterialTheme.colorScheme.onBackground,
+        if (selected) if (oscuro) Color(0xFF00352D) else blanco else MaterialTheme.colorScheme.onBackground,
         false, { label() },
-        modifier.padding(vertical = 4.dp).hundir(toque)
-            .then(
-                if (selected) Modifier.background(Brush.linearGradient(brillo()), CircleShape)
-                    .border(1.dp, Color.White.copy(alpha = .45f), CircleShape).clip(CircleShape)
-                else Modifier.cristal(CircleShape),
-            )
+        modifier.padding(vertical = 4.dp).hundir(toque).clip(CircleShape)
+            .drawBehind {
+                drawRect(Brush.linearGradient(fondo))
+                val g = 1.dp.toPx()
+                drawRoundRect(
+                    Brush.verticalGradient(borde), Offset(g / 2, g / 2), Size(size.width - g, size.height - g),
+                    CornerRadius(size.height / 2), style = Stroke(g),
+                )
+            }
             .clickable(toque, ripple(), role = Role.Tab, onClick = onClick)
             .heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
+/** Acción secundaria: texto sobre un velo de color, para que se note que se toca. */
+@Composable
+fun TextButton(
+    onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true,
+    colors: ButtonColors? = null, content: @Composable RowScope.() -> Unit,
+) {
+    val toque = remember { MutableInteractionSource() }
+    val color = colors?.contentColor ?: MaterialTheme.colorScheme.primary
+    Contenido(
+        color.copy(alpha = if (enabled) 1f else .35f), false, content,
+        modifier.padding(vertical = 4.dp).hundir(toque).clip(CircleShape)
+            .drawBehind { if (enabled) drawRect(color.copy(alpha = .13f)) }
+            .clickable(toque, ripple(), enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = 40.dp).padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }
 
@@ -214,12 +244,12 @@ fun Slider(
             }
             .pointerInput(valueRange) {
                 detectTapGestures { p ->
-                    cambiar(desde(p.x, size.width, 16.dp.toPx()))
+                    cambiar(desde(p.x, size.width, 12.dp.toPx()))
                     terminar?.invoke()
                 }
             }
             .pointerInput(valueRange) {
-                val margen = 16.dp.toPx()
+                val margen = 12.dp.toPx()
                 var x = 0f
                 detectHorizontalDragGestures(
                     onDragStart = {
@@ -247,7 +277,7 @@ fun Slider(
                 }
             }
             .drawBehind {
-                val m = 16.dp.toPx()
+                val m = 12.dp.toPx()
                 val g = 6.dp.toPx()
                 val y = size.height / 2
                 val w = size.width - 2 * m

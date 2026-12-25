@@ -69,6 +69,8 @@ object Iconos {
     )
     val girar = linea("girar", "M19.8,13A8,8 0 1 1 17.6,6.3M20,3V7.5H15.5")
     val espejo = linea("espejo", "M12,3V21M9,7V17H3.5ZM15,7V17H20.5Z")
+    val subir = linea("subir", "M12,19V5M6,11L12,5L18,11")
+    val bajar = linea("bajar", "M12,5V19M6,13L12,19L18,13")
     val mas = linea("mas", "M12,5V19M5,12H19")
     val basura = linea("basura", "M4.5,7H19.5M9.5,7V4.5H14.5V7M6.5,7L7.3,19.5H16.7L17.5,7M10.5,10.5V16M13.5,10.5V16")
     val fondo = linea("fondo", "M5.5,6H18.5A2,2 0 0 1 20.5,8V16A2,2 0 0 1 18.5,18H5.5A2,2 0 0 1 3.5,16V8A2,2 0 0 1 5.5,6ZM9,15L12,9L15,15M10,13H14")

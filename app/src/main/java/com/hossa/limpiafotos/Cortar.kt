@@ -29,7 +29,6 @@ import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -196,10 +195,10 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
                 rango = n
             }
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth()) {
+            LetraContenida(1.2f) { Row(Modifier.fillMaxWidth()) {
                 Text("De ${tiempo(rango.start.toLong())} a ${tiempo(rango.endInclusive.toLong())}", Modifier.weight(1f))
                 Text("Queda ${tiempo((rango.endInclusive - rango.start).toLong())}", fontWeight = FontWeight.SemiBold)
-            }
+            } }
             Spacer(Modifier.height(8.dp))
             if (k.cortando) {
                 LinearProgressIndicator(progress = { k.avance }, modifier = Modifier.fillMaxWidth())
@@ -242,6 +241,7 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
                         modifier = Modifier.weight(1f),
                     ) { Text(if (sacando) "Guardando…" else "Sacar foto") }
                 }
+                Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = {
                         parar()
