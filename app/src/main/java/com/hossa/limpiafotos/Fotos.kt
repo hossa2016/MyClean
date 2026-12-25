@@ -1,0 +1,203 @@
+package com.hossa.limpiafotos
+
+import android.content.ContentResolver
+import android.content.ContentUris
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Bundle
+import android.provider.MediaStore
+import android.provider.MediaStore.MediaColumns
+import android.util.LruCache
+import android.util.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.Executors
+
+data class Medio(
+    val id: Long,
+    val uri: Uri,
+    val nombre: String,
+    val peso: Long,
+    val momento: Long,
+    val modificado: Long,
+    val pixeles: Long,
+    val carpeta: String,
+    val duracion: Long,
+    val favorita: Boolean,
+    val esVideo: Boolean,
+) {
+    val esCaptura: Boolean
+        get() = !esVideo && listOf(carpeta, nombre).any {
+            it.contains("screenshot", ignoreCase = true) || it.contains("captura", ignoreCase = true)
+        }
+}
+
+/** La mejor primero: favorita, más resolución, más peso y, a igualdad, la más antigua. */
+val mejorPrimero: Comparator<Medio> =
+    compareByDescending<Medio> { it.favorita }
+        .thenByDescending { it.pixeles }
+        .thenByDescending { it.peso }
+        .thenBy { it.momento }
+        .thenBy { it.id }
+
+object Biblioteca {
+    private val columnas = arrayOf(
+        MediaColumns._ID,
+        MediaColumns.DISPLAY_NAME,
+        MediaColumns.SIZE,
+        MediaColumns.DATE_TAKEN,
+        MediaColumns.DATE_MODIFIED,
+        MediaColumns.WIDTH,
+        MediaColumns.HEIGHT,
+        MediaColumns.RELATIVE_PATH,
+        MediaColumns.DURATION,
+        MediaColumns.IS_FAVORITE,
+    )
+
+    fun leer(resolver: ContentResolver, papelera: Boolean = false): List<Medio> =
+        leerTipo(resolver, MediaStore.Images.Media.EXTERNAL_CONTENT_URI, false, papelera) +
+            leerTipo(resolver, MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, papelera)
+
+    private fun leerTipo(
+        resolver: ContentResolver,
+        base: Uri,
+        esVideo: Boolean,
+        papelera: Boolean,
+    ): List<Medio> {
+        val opciones = Bundle().apply {
+            putInt(
+                MediaStore.QUERY_ARG_MATCH_TRASHED,
+                if (papelera) MediaStore.MATCH_ONLY else MediaStore.MATCH_EXCLUDE,
+            )
+        }
+        val lista = mutableListOf<Medio>()
+        resolver.query(base, columnas, opciones, null)?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val modificado = c.getLong(4)
+                val tomada = c.getLong(3)
+                lista += Medio(
+                    id = id,
+                    uri = ContentUris.withAppendedId(base, id),
+                    nombre = c.getString(1).orEmpty(),
+                    peso = c.getLong(2),
+                    momento = if (tomada > 0) tomada else modificado * 1000,
+                    modificado = modificado,
+                    pixeles = c.getLong(5) * c.getLong(6),
+                    carpeta = c.getString(7).orEmpty(),
+                    duracion = c.getLong(8),
+                    favorita = c.getInt(9) == 1,
+                    esVideo = esVideo,
+                )
+            }
+        }
+        return lista
+    }
+
+    /** Resumen SHA-256 del archivo completo; null si no se pudo leer entero. */
+    fun resumen(resolver: ContentResolver, m: Medio, seguir: () -> Boolean): String? = try {
+        resolver.openInputStream(m.uri)?.use { entrada ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            val bloque = ByteArray(256 * 1024)
+            while (true) {
+                if (!seguir()) return null
+                val n = entrada.read(bloque)
+                if (n < 0) break
+                digest.update(bloque, 0, n)
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    fun huella(resolver: ContentResolver, m: Medio): Huella? = try {
+        val original = resolver.loadThumbnail(m.uri, Size(128, 128), null)
+        val bmp = if (original.config == Bitmap.Config.HARDWARE) {
+            original.copy(Bitmap.Config.ARGB_8888, false)
+        } else {
+            original
+        }
+        val pixeles = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(pixeles, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        Parecido.huella(m.id, m.momento, pixeles, bmp.width, bmp.height)
+    } catch (e: Exception) {
+        null
+    }
+}
+
+/** Recuerda las huellas entre usos para que solo el primer análisis sea lento. */
+class CacheHuellas(contexto: Context) {
+    private val archivo = File(contexto.filesDir, "huellas.txt")
+
+    private fun clave(m: Medio) = "${m.id}:${m.modificado}:${m.peso}"
+
+    fun cargar(medios: List<Medio>): MutableMap<Long, Huella> {
+        val porClave = medios.associateBy { clave(it) }
+        val mapa = HashMap<Long, Huella>()
+        if (!archivo.exists()) return mapa
+        try {
+            archivo.forEachLine { linea ->
+                val p = linea.split(' ')
+                val m = if (p.size == 6) porClave[p[0]] else null
+                if (m != null) {
+                    mapa[m.id] = Huella(
+                        m.id, m.momento, p[1].toLong(),
+                        p[2].toInt(), p[3].toInt(), p[4].toInt(), p[5].toInt(),
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            archivo.delete()
+            mapa.clear()
+        }
+        return mapa
+    }
+
+    fun guardar(medios: List<Medio>, huellas: Map<Long, Huella>) {
+        try {
+            val temporal = File(archivo.path + ".tmp")
+            temporal.bufferedWriter().use { w ->
+                for (m in medios) {
+                    val f = huellas[m.id] ?: continue
+                    w.write("${clave(m)} ${f.bits} ${f.rojo} ${f.verde} ${f.azul} ${f.contraste}\n")
+                }
+            }
+            temporal.renameTo(archivo)
+        } catch (e: Exception) {
+            // Sin caché el próximo análisis tarda más, pero funciona igual.
+        }
+    }
+}
+
+object Miniaturas {
+    private val hilos = Executors.newFixedThreadPool(4).asCoroutineDispatcher()
+
+    private val cache = object : LruCache<String, Bitmap>(
+        (Runtime.getRuntime().maxMemory() / 1024 / 5).toInt(),
+    ) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024 + 1
+    }
+
+    fun lista(m: Medio, lado: Int): ImageBitmap? =
+        cache.get("${m.id}:${m.modificado}:$lado")?.asImageBitmap()
+
+    suspend fun cargar(resolver: ContentResolver, m: Medio, lado: Int): ImageBitmap? =
+        withContext(hilos) {
+            try {
+                val bmp = resolver.loadThumbnail(m.uri, Size(lado, lado), null)
+                cache.put("${m.id}:${m.modificado}:$lado", bmp)
+                bmp.asImageBitmap()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+        }
+}

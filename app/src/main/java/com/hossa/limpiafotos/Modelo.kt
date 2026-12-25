@@ -1,0 +1,329 @@
+package com.hossa.limpiafotos
+
+import android.app.Application
+import android.app.PendingIntent
+import android.content.Context
+import android.os.StatFs
+import android.provider.MediaStore
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class Pantalla { Inicio, Duplicadas, Parecidas, Capturas, Videos, Deslizar, Papelera }
+
+enum class Orden(val texto: String) {
+    Recientes("Recientes"), Antiguas("Antiguas"), Azar("Al azar")
+}
+
+enum class Accion { Papelera, Restaurar, Borrar }
+
+/** Un permiso pendiente de mostrar: Android pide confirmación por cada tanda. */
+class Tanda(val accion: Accion, val medios: List<Medio>)
+
+class Modelo(app: Application) : AndroidViewModel(app) {
+    private val resolver = app.contentResolver
+    private val ajustes = app.getSharedPreferences("limpia", Context.MODE_PRIVATE)
+    private val cache = CacheHuellas(app)
+
+    var pantalla by mutableStateOf(Pantalla.Inicio)
+    var cargado by mutableStateOf(false)
+        private set
+    var medios by mutableStateOf<List<Medio>>(emptyList())
+        private set
+    var papelera by mutableStateOf<List<Medio>>(emptyList())
+        private set
+    var duplicadas by mutableStateOf<List<List<Medio>>>(emptyList())
+        private set
+    var parecidas by mutableStateOf<List<List<Medio>>>(emptyList())
+        private set
+
+    /** null = no se está analizando; si no, avance de 0 a 1. */
+    var avance by mutableStateOf<Float?>(null)
+        private set
+    var analizado by mutableStateOf(false)
+        private set
+
+    var marcadas by mutableStateOf<Map<Pantalla, Set<Long>>>(emptyMap())
+        private set
+    var espacioTotal by mutableStateOf(0L)
+        private set
+    var espacioLibre by mutableStateOf(0L)
+        private set
+    var mensaje by mutableStateOf<String?>(null)
+
+    // Modo deslizar
+    var orden by mutableStateOf(Orden.Recientes)
+    private val semilla = System.nanoTime()
+    var conservadas by mutableStateOf(
+        ajustes.getString("conservadas", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }.toSet(),
+    )
+        private set
+    var historial by mutableStateOf<List<Long>>(emptyList())
+        private set
+
+    private val tandas = ArrayDeque<Tanda>()
+    private var enCurso: Tanda? = null
+    private var analisis: Job? = null
+    private var yaAnalizadas: Set<Long> = emptySet()
+
+    fun marcadasEn(p: Pantalla): Set<Long> = marcadas[p].orEmpty()
+
+    private fun marcar(p: Pantalla, ids: Set<Long>) {
+        marcadas = marcadas + (p to ids)
+    }
+
+    // ---------- Lectura y análisis ----------
+
+    fun recargar() {
+        viewModelScope.launch {
+            refrescar()
+            val hayNuevas = medios.any { it.id !in yaAnalizadas }
+            if (avance == null && (!analizado || hayNuevas)) analizar()
+        }
+    }
+
+    private suspend fun refrescar() {
+        try {
+            val (vivos, borrados) = withContext(Dispatchers.IO) {
+                Biblioteca.leer(resolver) to Biblioteca.leer(resolver, papelera = true)
+            }
+            medios = vivos
+            papelera = borrados.sortedByDescending { it.peso }
+        } catch (e: SecurityException) {
+            medios = emptyList()
+            papelera = emptyList()
+        }
+        medirEspacio()
+        podar()
+        cargado = true
+    }
+
+    private fun medirEspacio() {
+        val s = StatFs(getApplication<Application>().filesDir.path)
+        espacioTotal = s.totalBytes
+        espacioLibre = s.availableBytes
+    }
+
+    /** Quita de grupos y marcas todo lo que ya no existe, sin dejar un grupo exacto entero marcado. */
+    private fun podar() {
+        val vivos = medios.mapTo(HashSet()) { it.id }
+        val enPapelera = papelera.mapTo(HashSet()) { it.id }
+        duplicadas = duplicadas.map { g -> g.filter { it.id in vivos } }.filter { it.size > 1 }
+        parecidas = parecidas.map { g -> g.filter { it.id in vivos } }.filter { it.size > 1 }
+        val exactas = duplicadas.flatten().mapTo(HashSet()) { it.id }
+        marcadas = marcadas.mapValues { (p, ids) ->
+            when (p) {
+                Pantalla.Papelera -> ids.filterTo(HashSet()) { it in enPapelera }
+                Pantalla.Duplicadas -> Parecido.dejarUna(
+                    duplicadas.map { g -> g.map { it.id } },
+                    ids.filterTo(HashSet()) { it in exactas },
+                )
+                else -> ids.filterTo(HashSet()) { it in vivos }
+            }
+        }
+        historial = historial.filter { it in vivos }
+    }
+
+    fun analizar() {
+        analisis?.cancel()
+        val lista = medios
+        analisis = viewModelScope.launch {
+            avance = 0f
+            try {
+                val grupos = withContext(Dispatchers.IO) { buscarExactas(lista) { avance = it * 0.2f } }
+                duplicadas = grupos
+                marcar(
+                    Pantalla.Duplicadas,
+                    grupos.flatMap { g -> g.drop(1).filterNot { it.favorita } }.mapTo(HashSet()) { it.id },
+                )
+
+                // De cada copia exacta solo se compara una, para no repetir grupos.
+                val sobrantes = grupos.flatMap { it.drop(1) }.mapTo(HashSet()) { it.id }
+                val fotos = lista.filter { !it.esVideo && !it.esCaptura && it.id !in sobrantes }
+                val huellas = withContext(Dispatchers.IO) {
+                    calcularHuellas(fotos) { avance = 0.2f + it * 0.75f }
+                }
+                val ids = withContext(Dispatchers.Default) { Parecido.agrupar(huellas) { isActive } }
+                val porId = fotos.associateBy { it.id }
+                parecidas = ids
+                    .map { g -> g.mapNotNull { porId[it] }.sortedWith(mejorPrimero) }
+                    .sortedByDescending { g -> g.maxOf { it.momento } }
+                yaAnalizadas = lista.mapTo(HashSet()) { it.id }
+                analizado = true
+                podar()
+            } finally {
+                // Si se canceló para empezar otro análisis, el avance ya es del nuevo.
+                if (analisis == null || analisis === coroutineContext[Job]) avance = null
+            }
+        }
+    }
+
+    private suspend fun buscarExactas(lista: List<Medio>, avisar: (Float) -> Unit): List<List<Medio>> =
+        coroutineScope {
+            // Solo pueden ser copias exactas los archivos que pesan lo mismo.
+            val candidatos = lista.filter { it.peso > 0 }.groupBy { it.peso }.values.filter { it.size > 1 }
+            val salida = mutableListOf<List<Medio>>()
+            candidatos.forEachIndexed { i, mismos ->
+                ensureActive()
+                mismos.groupBy { m -> Biblioteca.resumen(resolver, m) { isActive } }
+                    .forEach { (resumen, g) ->
+                        if (resumen != null && g.size > 1) salida += g.sortedWith(mejorPrimero)
+                    }
+                avisar((i + 1f) / candidatos.size)
+            }
+            salida.sortedByDescending { g -> g.first().peso * (g.size - 1) }
+        }
+
+    private suspend fun calcularHuellas(fotos: List<Medio>, avisar: (Float) -> Unit): List<Huella> =
+        coroutineScope {
+            val listas = cache.cargar(fotos)
+            val faltan = fotos.filter { it.id !in listas }
+            var hechas = 0
+            faltan.chunked(32).forEachIndexed { i, grupo ->
+                grupo.map { m -> async { Biblioteca.huella(resolver, m) } }
+                    .awaitAll()
+                    .forEach { if (it != null) listas[it.id] = it }
+                hechas += grupo.size
+                avisar(hechas.toFloat() / faltan.size)
+                if (i % 20 == 19) cache.guardar(fotos, listas)
+            }
+            if (faltan.isNotEmpty()) cache.guardar(fotos, listas)
+            listas.values.toList()
+        }
+
+    // ---------- Marcas ----------
+
+    fun alternar(p: Pantalla, m: Medio) {
+        val ids = marcadasEn(p)
+        if (m.id in ids) {
+            marcar(p, ids - m.id)
+            return
+        }
+        val nuevas = ids + m.id
+        if (p == Pantalla.Duplicadas) {
+            val grupo = duplicadas.firstOrNull { g -> g.any { it.id == m.id } }
+            if (grupo != null && grupo.all { it.id in nuevas }) {
+                mensaje = "Tiene que quedar al menos una copia"
+                return
+            }
+        }
+        marcar(p, nuevas)
+    }
+
+    fun marcarTodas(p: Pantalla, lista: List<Medio>) = marcar(p, lista.mapTo(HashSet()) { it.id })
+
+    fun desmarcarTodas(p: Pantalla) = marcar(p, emptySet())
+
+    fun marcarMenosLaMejor(grupo: List<Medio>) {
+        val ids = marcadasEn(Pantalla.Parecidas) - grupo.first().id
+        marcar(Pantalla.Parecidas, ids + grupo.drop(1).map { it.id })
+    }
+
+    // ---------- Modo deslizar ----------
+
+    fun cola(): List<Medio> {
+        val fuera = marcadasEn(Pantalla.Deslizar)
+        val fotos = medios.filter { !it.esVideo && it.id !in conservadas && it.id !in fuera }
+        return when (orden) {
+            Orden.Recientes -> fotos.sortedByDescending { it.momento }
+            Orden.Antiguas -> fotos.sortedBy { it.momento }
+            Orden.Azar -> fotos.sortedBy { (it.id * 6364136223846793005L) xor semilla }
+        }
+    }
+
+    fun decidir(m: Medio, borrar: Boolean) {
+        if (borrar) marcar(Pantalla.Deslizar, marcadasEn(Pantalla.Deslizar) + m.id)
+        else guardarConservadas(conservadas + m.id)
+        historial = historial + m.id
+    }
+
+    fun deshacer() {
+        val id = historial.lastOrNull() ?: return
+        historial = historial.dropLast(1)
+        marcar(Pantalla.Deslizar, marcadasEn(Pantalla.Deslizar) - id)
+        guardarConservadas(conservadas - id)
+    }
+
+    fun repasarTodo() {
+        historial = emptyList()
+        guardarConservadas(emptySet())
+    }
+
+    private fun guardarConservadas(ids: Set<Long>) {
+        conservadas = ids
+        ajustes.edit().putString("conservadas", ids.joinToString(",")).apply()
+    }
+
+    // ---------- Papelera ----------
+
+    /**
+     * Vuelve a leer la biblioteca antes de pedir la confirmación: si otra app borró
+     * mientras tanto la copia que se iba a conservar, podar() desmarca una.
+     */
+    fun preparar(p: Pantalla, accion: Accion, lanzar: (PendingIntent) -> Unit) {
+        if (enCurso != null) return
+        viewModelScope.launch {
+            refrescar()
+            val ids = marcadasEn(p)
+            val origen = if (p == Pantalla.Papelera) papelera else medios
+            val elegidas = origen.filter { it.id in ids }
+            if (elegidas.isEmpty()) {
+                mensaje = "No hay nada marcado"
+                return@launch
+            }
+            tandas.clear()
+            elegidas.chunked(500).forEach { tandas.add(Tanda(accion, it)) }
+            siguiente(lanzar)
+        }
+    }
+
+    private fun siguiente(lanzar: (PendingIntent) -> Unit) {
+        val t = tandas.removeFirstOrNull()
+        enCurso = t
+        if (t == null) return
+        val uris = t.medios.map { it.uri }
+        try {
+            lanzar(
+                when (t.accion) {
+                    Accion.Papelera -> MediaStore.createTrashRequest(resolver, uris, true)
+                    Accion.Restaurar -> MediaStore.createTrashRequest(resolver, uris, false)
+                    Accion.Borrar -> MediaStore.createDeleteRequest(resolver, uris)
+                },
+            )
+        } catch (e: Exception) {
+            enCurso = null
+            tandas.clear()
+            mensaje = "Android no permitió la operación: ${e.message}"
+        }
+    }
+
+    fun respuesta(aceptada: Boolean, lanzar: (PendingIntent) -> Unit) {
+        val t = enCurso
+        enCurso = null
+        if (!aceptada || t == null) {
+            tandas.clear()
+            return
+        }
+        viewModelScope.launch {
+            refrescar()
+            mensaje = when (t.accion) {
+                Accion.Papelera -> "${t.medios.size} en la papelera. Vacíala para liberar el espacio."
+                Accion.Restaurar -> "${t.medios.size} restauradas"
+                Accion.Borrar -> "${t.medios.size} borradas para siempre"
+            }
+            siguiente(lanzar)
+            if (t.accion == Accion.Restaurar && enCurso == null) analizar()
+        }
+    }
+}

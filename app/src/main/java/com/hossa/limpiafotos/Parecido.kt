@@ -1,0 +1,115 @@
+package com.hossa.limpiafotos
+
+import kotlin.math.abs
+
+/**
+ * Lógica pura (sin Android) para reconocer fotos parecidas.
+ * Está aparte para poder probarla sin teléfono.
+ */
+data class Huella(
+    val id: Long,
+    val momento: Long,
+    val bits: Long,
+    val rojo: Int,
+    val verde: Int,
+    val azul: Int,
+    /** Diferencia entre la zona más clara y la más oscura; baja = imagen casi lisa. */
+    val contraste: Int,
+)
+
+object Parecido {
+    const val ANCHO = 9
+    const val ALTO = 8
+
+    private const val UNA_HORA = 60L * 60 * 1000
+    private const val MAX_BITS_MISMO_RATO = 10
+    private const val MAX_BITS_OTRO_DIA = 4
+    private const val MAX_COLOR = 28
+    private const val MIN_CONTRASTE = 24
+
+    /** Reduce la imagen a 9x8 zonas y guarda si cada zona es más clara que la de su derecha. */
+    fun huella(id: Long, momento: Long, pixeles: IntArray, w: Int, h: Int): Huella? {
+        if (w < ANCHO || h < ALTO) return null
+        val zonas = IntArray(ANCHO * ALTO)
+        var totalR = 0L
+        var totalG = 0L
+        var totalB = 0L
+        for (zy in 0 until ALTO) {
+            val y0 = zy * h / ALTO
+            val y1 = (zy + 1) * h / ALTO
+            for (zx in 0 until ANCHO) {
+                val x0 = zx * w / ANCHO
+                val x1 = (zx + 1) * w / ANCHO
+                var r = 0L
+                var g = 0L
+                var b = 0L
+                for (y in y0 until y1) for (x in x0 until x1) {
+                    val p = pixeles[y * w + x]
+                    r += (p shr 16) and 0xFF
+                    g += (p shr 8) and 0xFF
+                    b += p and 0xFF
+                }
+                val n = ((y1 - y0) * (x1 - x0)).toLong()
+                zonas[zy * ANCHO + zx] = ((r * 299 + g * 587 + b * 114) / (1000 * n)).toInt()
+                totalR += r
+                totalG += g
+                totalB += b
+            }
+        }
+        var bits = 0L
+        for (y in 0 until ALTO) for (x in 0 until ANCHO - 1) {
+            bits = bits shl 1
+            if (zonas[y * ANCHO + x] > zonas[y * ANCHO + x + 1]) bits = bits or 1L
+        }
+        val total = w.toLong() * h
+        return Huella(
+            id, momento, bits,
+            (totalR / total).toInt(), (totalG / total).toInt(), (totalB / total).toInt(),
+            zonas.max() - zonas.min(),
+        )
+    }
+
+    fun seParecen(a: Huella, b: Huella): Boolean {
+        val mismoRato = abs(a.momento - b.momento) <= UNA_HORA
+        val limite = if (mismoRato) MAX_BITS_MISMO_RATO else MAX_BITS_OTRO_DIA
+        return java.lang.Long.bitCount(a.bits xor b.bits) <= limite &&
+            abs(a.rojo - b.rojo) <= MAX_COLOR &&
+            abs(a.verde - b.verde) <= MAX_COLOR &&
+            abs(a.azul - b.azul) <= MAX_COLOR
+    }
+
+    /**
+     * Cada foto se compara con la primera del grupo, no con la última agregada,
+     * para que una cadena de cambios pequeños no junte fotos distintas.
+     */
+    fun agrupar(huellas: List<Huella>, seguir: () -> Boolean = { true }): List<List<Long>> {
+        // Las imágenes casi lisas se confunden todas entre sí: se descartan.
+        val orden = huellas.filter { it.contraste >= MIN_CONTRASTE }.sortedBy { it.momento }
+        val usada = BooleanArray(orden.size)
+        val grupos = mutableListOf<List<Long>>()
+        for (i in orden.indices) {
+            if (usada[i]) continue
+            if (!seguir()) return grupos
+            var grupo: MutableList<Long>? = null
+            for (j in i + 1 until orden.size) {
+                if (!usada[j] && seParecen(orden[i], orden[j])) {
+                    usada[j] = true
+                    val g = grupo ?: mutableListOf(orden[i].id).also { grupo = it }
+                    g.add(orden[j].id)
+                }
+            }
+            grupo?.let { grupos.add(it) }
+        }
+        return grupos
+    }
+
+    /**
+     * Garantiza que en cada grupo de copias exactas quede al menos una sin marcar.
+     * El primer elemento de cada grupo es el que se sugiere conservar.
+     */
+    fun dejarUna(grupos: List<List<Long>>, marcadas: Set<Long>): Set<Long> {
+        val salida = marcadas.toMutableSet()
+        for (g in grupos) if (g.isNotEmpty() && g.all { it in salida }) salida.remove(g.first())
+        return salida
+    }
+}
