@@ -7,8 +7,7 @@ os.makedirs('m/Download', exist_ok=True)
 C='m/DCIM/Camera/'
 for i in range(1, 25):
     p = f'{C}foto{i:02}.jpg'
-    urllib.request.urlretrieve(f'https://picsum.photos/id/{i*7+3}/1600/1200', p) if i not in (13,) else None
-    if not os.path.exists(p): continue
+    urllib.request.urlretrieve(f'https://picsum.photos/seed/limpia{i}/1600/1200', p)
     im = Image.open(p).convert('RGB')
     if i in (2, 5, 9, 14): im.filter(ImageFilter.GaussianBlur(9)).save(f'{C}borrosa{i:02}.jpg', quality=90)
     if i in (3, 7, 11):
