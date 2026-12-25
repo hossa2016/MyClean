@@ -111,6 +111,7 @@ class RecorridoTest {
             foto("84_cortar")
             tocar("Sacar foto")
             Thread.sleep(2500)
+            d.executeShellCommand("cp /sdcard/DCIM/Camera/viaje_foto.jpg /sdcard/Android/data/${c.packageName}/files/capturas/sacada.jpg")
             tocar("Guardar recorte")
             d.wait(Until.hasObject(By.text("Video recortado")), 120000)
             foto("85_cortado")
