@@ -10,7 +10,7 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
-    <!-- Para «Apps y batería»: tiempo de uso, y nombre e ícono de cada app. -->
+    <!-- Para «Batería y datos»: tiempo de uso, consumo de red, y nombre e ícono de cada app. -->
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />

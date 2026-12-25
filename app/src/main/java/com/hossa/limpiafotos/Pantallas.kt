@@ -322,7 +322,7 @@ private fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit) {
             }
         }
         item {
-            Fila("Apps y batería", "Cuánto trabaja cada app") { modelo.pantalla = Pantalla.Bateria }
+            Fila("Batería y datos", "Uso de cada app") { modelo.pantalla = Pantalla.Bateria }
         }
         item {
             TextButton(onClick = { modelo.analizar() }, enabled = avance == null) { Text("Analizar de nuevo") }
