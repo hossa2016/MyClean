@@ -264,7 +264,7 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
             text = { Text("La copia está junto al original en tu galería.") },
             confirmButton = { TextButton(onClick = { compartir(c, uri, "video/mp4") }) { Text("Compartir") } },
             dismissButton = {
-                Row {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { hecho = null }) { Text("Seguir") }
                     TextButton(onClick = cerrar) { Text("Listo") }
                 }

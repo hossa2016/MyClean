@@ -229,7 +229,7 @@ fun Mapa(volver: () -> Unit) {
                                     n.nombre, color = Color.White, fontWeight = FontWeight.SemiBold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
-                                if (q.alto.toDp() > 58.dp) {
+                                if (q.alto.toDp() > 64.dp && q.ancho.toDp() > 84.dp) {
                                     Text(peso(n.peso), maxLines = 1, color = Color.White, style = MaterialTheme.typography.bodySmall)
                                 }
                             }

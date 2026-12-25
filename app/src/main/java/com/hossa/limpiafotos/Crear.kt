@@ -178,7 +178,7 @@ private fun Guardado(titulo: String, texto: String, compartir: () -> Unit, segui
         text = { Text(texto) },
         confirmButton = { TextButton(onClick = compartir) { Text("Compartir") } },
         dismissButton = {
-            Row {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = seguir) { Text("Seguir") }
                 TextButton(onClick = listo) { Text("Listo") }
             }

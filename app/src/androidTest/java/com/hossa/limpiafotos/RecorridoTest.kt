@@ -214,7 +214,9 @@ class RecorridoTest {
             tocar("viaje")
             tocar("vertical")
             foto("30_marcados")
-            tocar("Comprimir 2")
+            // Por posición, como un dedo de verdad.
+            anotar("botón comprimir en el árbol: ${d.hasObject(By.textStartsWith("Comprimir 2"))}")
+            d.click(d.displayWidth / 2, d.displayHeight * 92 / 100)
             Thread.sleep(2500)
             foto("31_comprimiendo")
             d.wait(Until.hasObject(By.textContains("comprimidos")), 240000)

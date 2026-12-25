@@ -434,7 +434,7 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
                 }) { Text("Compartir") }
             },
             dismissButton = {
-                Row {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { guardada = null }) { Text("Seguir editando") }
                     TextButton(onClick = cerrar) { Text("Listo") }
                 }
