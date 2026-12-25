@@ -4,6 +4,10 @@ App personal para liberar espacio en un teléfono Android (11 o superior).
 
 - Copias exactas: compara el contenido completo de los archivos y siempre deja una.
 - Parecidas: agrupa fotos casi iguales y sugiere la de mejor resolución.
+- Borrosas: las detecta y las propone, sin marcarlas.
+- Comparar: dos fotos a la vez con el mismo zoom.
+- Comprimir videos: crea una copia liviana y conserva el original hasta que tú lo quites.
+- WhatsApp, apps sin usar, mapa de espacio, historial y recordatorio semanal.
 - Capturas de pantalla y videos, ordenados para limpiar rápido.
 - Revisar deslizando: izquierda borra, derecha conserva.
 - Orden por tamaño, fecha, nombre o duración.

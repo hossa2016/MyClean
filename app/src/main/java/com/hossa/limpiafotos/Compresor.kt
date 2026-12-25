@@ -145,8 +145,9 @@ class Compresor(private val app: Application, private val alcance: CoroutineScop
 
         return withContext(Dispatchers.IO) {
             val peso = salida.length()
-            val (_, _, nuevaDur) = datos { it.setDataSource(salida.path) }
+            val (nw, nh, nuevaDur) = datos { it.setDataSource(salida.path) }
             check(abs(nuevaDur - dur) <= maxOf(1500L, dur / 50)) { "El resultado quedó incompleto" }
+            check(nw > 0 && nh > 0 && (nw > nh) == (w > h)) { "El resultado quedó mal orientado" }
             check(peso < m.peso * 9 / 10) { "Ya estaba bien comprimido" }
             FechaMp4.poner(salida, m.momento)
             guardar(m, salida, c)

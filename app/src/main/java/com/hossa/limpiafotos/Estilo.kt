@@ -259,7 +259,7 @@ fun Celebracion(bytes: Long, cerrar: () -> Unit) {
     }
     val color = MaterialTheme.colorScheme.primary
     Box(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = 0.90f))
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = 0.97f))
             .clickable(onClick = cerrar),
         contentAlignment = Alignment.Center,
     ) {
