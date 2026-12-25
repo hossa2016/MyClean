@@ -67,11 +67,13 @@ class RecorridoTest {
     }
 
     private fun inicio() {
-        repeat(4) {
-            if (!d.hasObject(By.desc("Volver"))) return
-            d.pressBack()
+        repeat(8) {
             Thread.sleep(700)
+            if (d.hasObject(By.desc("Volver")) || d.hasObject(By.text("Cerrar"))) d.pressBack()
+            else if (listOf("Limpia Fotos", "Copias exactas", "Comprimir videos", "Historial").any { d.hasObject(By.text(it)) }) return
         }
+        foto("fallo_inicio_${fallos.size}")
+        fallos += "no volví al inicio"
     }
 
     private fun bajar() {
