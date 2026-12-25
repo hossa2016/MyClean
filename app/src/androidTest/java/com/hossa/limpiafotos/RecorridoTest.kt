@@ -75,7 +75,14 @@ class RecorridoTest {
         paso("editor") {
             ir(Pantalla.Editar)
             foto("70_elegir")
-            d.wait(Until.findObjects(By.descStartsWith("foto")), 5000).first().click()
+            for (intento in 1..5) {
+                try {
+                    d.wait(Until.findObjects(By.descStartsWith("foto")), 5000).first().click()
+                    break
+                } catch (e: StaleObjectException) {
+                    Thread.sleep(1000)
+                }
+            }
             Thread.sleep(2500)
             foto("71_editor")
             tocar("Mejorar foto")
