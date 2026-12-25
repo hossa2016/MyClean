@@ -1,6 +1,7 @@
 set -x
 PK=com.hossa.limpiafotos; mkdir -p salida
 adb shell cmd uimode night yes
+adb shell settings put global hide_error_dialogs 1
 adb shell settings put system screen_off_timeout 1800000
 adb push m /data/local/tmp/ > /dev/null
 for i in 1 2 3 4 5 6 7 8 9 10; do
