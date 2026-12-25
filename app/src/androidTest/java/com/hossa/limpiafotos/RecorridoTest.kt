@@ -68,7 +68,7 @@ class RecorridoTest {
 
     private fun inicio() {
         repeat(4) {
-            if (d.hasObject(By.text("Limpia Fotos"))) return
+            if (!d.hasObject(By.desc("Volver"))) return
             d.pressBack()
             Thread.sleep(700)
         }

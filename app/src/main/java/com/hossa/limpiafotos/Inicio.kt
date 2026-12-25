@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.HorizontalDivider
@@ -40,7 +41,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.max
 
 @Composable
-fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit) {
+fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit, posicion: LazyListState) {
     val medios = modelo.medios
     val capturas = remember(medios) { medios.filter { it.esCaptura }.sortedByDescending { it.momento } }
     val videos = remember(medios) { medios.filter { it.esVideo }.sortedByDescending { it.peso } }
@@ -60,6 +61,7 @@ fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit) {
 
     LazyColumn(
         Modifier.fillMaxSize().safeDrawingPadding(),
+        state = posicion,
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

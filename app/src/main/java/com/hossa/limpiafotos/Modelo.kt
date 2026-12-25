@@ -181,8 +181,12 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                 }
                 val ids = withContext(Dispatchers.Default) { Parecido.agrupar(huellas) { isActive } }
                 val porId = fotos.associateBy { it.id }
+                val malas = huellas.filter { it.nitidez < LIMITE_BORROSA }.mapTo(HashSet()) { it.id }
                 parecidas = ids
-                    .map { g -> g.mapNotNull { porId[it] }.sortedWith(mejorPrimero) }
+                    .map { g ->
+                        // Una borrosa nunca es la sugerida si hay otra nítida.
+                        g.mapNotNull { porId[it] }.sortedWith(mejorPrimero).sortedBy { it.id in malas }
+                    }
                     .sortedByDescending { g -> g.maxOf { it.momento } }
                 borrosas = huellas.filter { it.nitidez < LIMITE_BORROSA }
                     .sortedBy { it.nitidez }.mapNotNull { porId[it.id] }
@@ -427,6 +431,6 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
-        const val LIMITE_BORROSA = 45
+        const val LIMITE_BORROSA = 90
     }
 }
