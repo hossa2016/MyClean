@@ -13,7 +13,9 @@ class Cuadro(val x: Float, val y: Float, val ancho: Float, val alto: Float)
 
 object Espacio {
     fun arbol(raiz: File, nombre: String, seguir: () -> Boolean = { true }): Nodo {
-        val privadas = setOf(File(raiz, "Android/data"), File(raiz, "Android/obb"))
+        val privadas = setOf(
+            File(raiz, "Android/data"), File(raiz, "Android/obb"), File(raiz, PapeleraArchivos.CARPETA),
+        )
         fun leer(f: File, titulo: String): Nodo {
             if (!f.isDirectory) return Nodo(titulo, f.path, f.length(), false, emptyList())
             if (f in privadas || !seguir()) return Nodo(titulo, f.path, 0, true, emptyList())

@@ -26,9 +26,9 @@ import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -47,7 +47,8 @@ enum class Calidad(val texto: String, val lado: Int, val bits: Long) {
 class Comprimido(val original: Medio, val nuevoPeso: Long, val error: String?)
 
 @OptIn(UnstableApi::class)
-class Compresor(private val app: Application, private val alcance: CoroutineScope) {
+class Compresor private constructor(private val app: Application) {
+    private val alcance = MainScope()
     private val resolver = app.contentResolver
     private var tarea: Job? = null
 
@@ -79,10 +80,11 @@ class Compresor(private val app: Application, private val alcance: CoroutineScop
     /** Peso aproximado del resultado; incluye 160 kbps de audio. */
     fun estimar(m: Medio, c: Calidad): Long = min(m.peso, (tasa(m, c) + 160_000) * m.duracion / 8000)
 
-    fun empezar(lista: List<Medio>, c: Calidad, alTerminar: suspend (List<Comprimido>) -> Unit) {
+    fun empezar(lista: List<Medio>, c: Calidad) {
         if (tarea?.isActive == true) return
         resultados = emptyList()
         cuantos = lista.size
+        actual = lista.firstOrNull() ?: return
         tarea = alcance.launch {
             try {
                 lista.forEachIndexed { i, m ->
@@ -96,14 +98,16 @@ class Compresor(private val app: Application, private val alcance: CoroutineScop
                     } catch (e: Exception) {
                         Comprimido(m, 0, e.message ?: "No se pudo comprimir")
                     }
+                    if (r.error == null) app.getSharedPreferences("limpia", Application.MODE_PRIVATE).edit()
+                        .putLong("comprimido_${m.id}", r.nuevoPeso).apply()
                     resultados = resultados + r
                 }
             } finally {
                 actual = null
                 temporal().delete()
             }
-            alTerminar(resultados)
         }
+        ServicioVideo.empezar(app)
     }
 
     /** Guarda solo el tramo elegido, con la misma calidad de imagen del original. */
@@ -141,6 +145,7 @@ class Compresor(private val app: Application, private val alcance: CoroutineScop
             }
             alTerminar(uri, error)
         }
+        ServicioVideo.empezar(app)
     }
 
     fun cancelar() {
@@ -150,6 +155,8 @@ class Compresor(private val app: Application, private val alcance: CoroutineScop
     fun limpiarResultados() {
         resultados = emptyList()
     }
+
+    val trabajando: Boolean get() = tarea?.isActive == true
 
     private fun temporal() = File(app.cacheDir, "comprimiendo.mp4")
 
@@ -199,7 +206,7 @@ class Compresor(private val app: Application, private val alcance: CoroutineScop
         m: Medio, salida: File, alto: Int, bits: Int, desde: Long = 0, hasta: Long = 0,
     ) = withContext(Dispatchers.Main) {
         val efectos = if (alto > 0) listOf(Presentation.createForHeight(alto)) else emptyList()
-        val fuente = MediaItem.Builder().setUri(m.uri).apply {
+        val fuente = MediaItem.Builder().setUri(conUbicacion(app, m.uri)).apply {
             if (hasta > 0) setClippingConfiguration(
                 MediaItem.ClippingConfiguration.Builder().setStartPositionMs(desde).setEndPositionMs(hasta).build(),
             )
@@ -278,5 +285,12 @@ class Compresor(private val app: Application, private val alcance: CoroutineScop
             throw e
         }
         return uri
+    }
+
+    companion object {
+        @Volatile private var unico: Compresor? = null
+
+        /** Uno solo para toda la app: así un video sigue aunque se cierre la pantalla. */
+        fun de(app: Application): Compresor = unico ?: synchronized(this) { unico ?: Compresor(app).also { unico = it } }
     }
 }

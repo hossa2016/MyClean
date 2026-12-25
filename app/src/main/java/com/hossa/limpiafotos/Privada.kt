@@ -59,6 +59,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import android.media.MediaDataSource
+import android.media.MediaPlayer
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -110,25 +127,48 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
         modelo.cerrarCofre()
     }
 
+    var copiando by remember { mutableStateOf(false) }
+    // Elegir el archivo saca de la app y la carpeta se cierra; por eso se recupera desde aquí,
+    // donde la prueba de que es tuya es la contraseña de la copia.
+    var copia by remember { mutableStateOf<android.net.Uri?>(null) }
+    val elegirCopia = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { copia = it }
+    copia?.let { u ->
+        PedirContrasena("Recuperar copia", "Escribe la contraseña con la que la creaste.", false, { copia = null }) {
+            copia = null
+            modelo.restaurarCofre(u, it)
+        }
+    }
+    if (copiando) PedirContrasena(
+        "Copia de seguridad",
+        "Se guarda cifrada en Descargas. Súbela a la nube o pásala a otro teléfono. Si olvidas la contraseña, nadie puede abrirla.",
+        true, { copiando = false },
+    ) {
+        copiando = false
+        modelo.copiarCofre(it)
+    }
+
     val lista = modelo.escondidas
-    if (lista == null) {
+    if (lista == null) Box {
+        val cerrado = modelo.trabajoCofre
         Marco("Carpeta privada", salir) { relleno ->
             Column(
                 Modifier.fillMaxSize().padding(relleno).padding(24.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
-                Text("Tus fotos, bajo llave", style = MaterialTheme.typography.headlineMedium)
+                Text("Tus fotos y videos, bajo llave", style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(12.dp))
                 Text("Se guardan cifradas y desaparecen de la galería. Se abren con tu huella, o con el PIN o patrón del teléfono.")
                 Spacer(Modifier.height(16.dp))
                 Column(Modifier.fillMaxWidth().cristal(RoundedCornerShape(18.dp)).padding(16.dp)) {
                     Text("Importante", color = MaterialTheme.colorScheme.error)
                     Text(
-                        "Estas fotos solo existen aquí. Si desinstalas la app, borras sus datos o cambias de " +
-                            "teléfono sin sacarlas antes, se pierden para siempre.",
+                        "Solo existen aquí. Si desinstalas la app, borras sus datos o cambias de teléfono sin sacarlas " +
+                            "ni hacer una copia, se pierden para siempre.",
                     )
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(8.dp))
+                TextButton(onClick = { elegirCopia.launch(arrayOf("*/*")) }) { Text("Recuperar desde una copia") }
+                Spacer(Modifier.height(12.dp))
                 Button(
                     onClick = { desbloquear(c, { modelo.mensaje = it }) { modelo.abrirCofre() } },
                     enabled = modelo.trabajoCofre == null,
@@ -136,15 +176,15 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
                 ) { Text("Abrir") }
             }
         }
-        return
+        cerrado?.let { Trabajando(it) }
     }
+    if (lista == null) return
 
     if (agregando) {
         BackHandler { agregando = false }
-        val fotos = remember(modelo.medios) { modelo.medios.filter { !it.esVideo } }
         ElegirVarias(
-            "Agregar fotos", "Android te pedirá permiso para quitarlas de la galería. Las copias en la nube o en WhatsApp no se tocan.",
-            fotos, 1, 200, "Esconder", emptyList(), { agregando = false },
+            "Agregar", "Android te pedirá permiso para quitarlas de la galería. Las copias en la nube o en WhatsApp no se tocan.",
+            modelo.medios, 1, 200, "Esconder", emptyList(), { agregando = false },
         ) {
             agregando = false
             esconder(it)
@@ -158,7 +198,7 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
             "Carpeta privada",
             salir,
             acciones = {
-                if (elegidas.isEmpty()) TextButton(onClick = { agregando = true }) { Text("Agregar fotos") }
+                if (elegidas.isEmpty()) TextButton(onClick = { agregando = true }) { Text("Agregar") }
                 else TextButton(onClick = { marcadas = emptySet() }) { Text("Ninguna") }
             },
             abajo = {
@@ -181,9 +221,16 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
         ) { relleno ->
             if (lista.isEmpty()) Vacio(relleno, "Todavía no hay fotos aquí")
             else Column(Modifier.fillMaxSize().padding(relleno)) {
-                Apagado(
-                    "${lista.size} " + (if (lista.size == 1) "foto" else "fotos") + ". Toca una para verla.",
-                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Apagado(if (lista.size == 1) "1 guardada" else "${lista.size} guardadas", Modifier.weight(1f))
+                    TextButton(onClick = { copiando = true }) { Text("Hacer copia") }
+                }
+                if (modelo.ilegibles > 0) Text(
+                    "Hay ${modelo.ilegibles} que no se pueden leer: el archivo está dañado.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.error,
                 )
                 LazyVerticalGrid(
                     GridCells.Adaptive(110.dp),
@@ -201,7 +248,13 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
                             Modifier.aspectRatio(1f).clip(forma).background(MaterialTheme.colorScheme.surfaceVariant)
                                 .clickable { if (marcadas.isEmpty()) viendo = e else marcadas = if (si) marcadas - e.clave else marcadas + e.clave }
                                 .then(if (si) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, forma) else Modifier),
-                        ) { mini?.let { Image(it, e.nombre, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
+                        ) { mini?.let { Image(it, e.nombre, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                            if (e.esVideo) Icon(
+                                Icons.Filled.PlayArrow, null,
+                                Modifier.align(Alignment.Center).size(38.dp).background(Color.Black.copy(alpha = .5f), CircleShape).padding(6.dp),
+                                tint = Color.White,
+                            )
+                        }
                     }
                 }
             }
@@ -229,7 +282,7 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
     if (borrar) AlertDialog(
         onDismissRequest = { borrar = false },
         title = { Text("¿Borrar para siempre?") },
-        text = { Text("${elegidas.size} fotos. No pasan por la papelera y no hay otra copia en la app.") },
+        text = { Text("${elegidas.size} en total. No pasan por la papelera y no hay otra copia en la app.") },
         confirmButton = {
             TextButton(onClick = {
                 borrar = false
@@ -255,6 +308,10 @@ private fun Ver(modelo: Modelo, e: Escondida, cerrar: () -> Unit, marcar: () -> 
     val zoom = remember(e.clave) { Zoom() }
     var fallo by remember(e.clave) { mutableStateOf(false) }
     var foto by remember(e.clave) { mutableStateOf<ImageBitmap?>(null) }
+    if (e.esVideo) {
+        VerVideo(modelo, e, cerrar, marcar)
+        return
+    }
     LaunchedEffect(e.clave) {
         foto = withContext(Dispatchers.IO) { intentar { modelo.cofre.grande(e) }?.asImageBitmap() }
         fallo = foto == null
@@ -283,4 +340,117 @@ private fun Ver(modelo: Modelo, e: Escondida, cerrar: () -> Unit, marcar: () -> 
             TextButton(onClick = cerrar, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text("Cerrar") }
         }
     }
+}
+
+/** El video se descifra a medida que se ve: nunca queda una copia abierta en el teléfono. */
+@Composable
+private fun VerVideo(modelo: Modelo, e: Escondida, cerrar: () -> Unit, marcar: () -> Unit) {
+    var fallo by remember { mutableStateOf(false) }
+    var forma by remember { mutableStateOf(16f / 9) }
+    var andando by remember { mutableStateOf(false) }
+    var punto by remember { mutableStateOf(0f) }
+    val r = remember { MediaPlayer() }
+    val lector = remember { intentar { modelo.cofre.lector(e) } }
+    DisposableEffect(Unit) {
+        onDispose {
+            r.release()
+            lector?.cerrar()
+        }
+    }
+    LaunchedEffect(andando) {
+        while (andando) {
+            if (r.isPlaying) punto = r.currentPosition.toFloat() / r.duration.coerceAtLeast(1)
+            delay(100)
+        }
+    }
+    Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            if (fallo || lector == null) Text("No pude abrir este video", color = Color.White)
+            else AndroidView(
+                factory = { x ->
+                    SurfaceView(x).apply {
+                        holder.addCallback(object : SurfaceHolder.Callback {
+                            override fun surfaceCreated(h: SurfaceHolder) {
+                                try {
+                                    r.setDisplay(h)
+                                    r.setDataSource(object : MediaDataSource() {
+                                        override fun readAt(pos: Long, b: ByteArray, off: Int, n: Int) =
+                                            if (n == 0) 0 else lector.leer(pos, b, off, n)
+
+                                        override fun getSize() = lector.largo
+                                        override fun close() = Unit
+                                    })
+                                    r.setOnPreparedListener {
+                                        if (it.videoWidth > 0) forma = it.videoWidth.toFloat() / it.videoHeight
+                                        it.start()
+                                        andando = true
+                                    }
+                                    r.setOnCompletionListener { andando = false }
+                                    r.setOnErrorListener { _, _, _ ->
+                                        fallo = true
+                                        true
+                                    }
+                                    r.prepareAsync()
+                                } catch (x: Exception) {
+                                    fallo = true
+                                }
+                            }
+
+                            override fun surfaceChanged(h: SurfaceHolder, f: Int, w: Int, a: Int) = Unit
+                            override fun surfaceDestroyed(h: SurfaceHolder) = Unit
+                        })
+                    }
+                },
+                modifier = Modifier.aspectRatio(forma),
+            )
+        }
+        Column(Modifier.padding(horizontal = 14.dp)) {
+            Slider(punto, {
+                punto = it
+                if (!fallo) r.seekTo((it * r.duration).toLong(), MediaPlayer.SEEK_CLOSEST)
+            }, descripcion = "Posición")
+            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                TextButton(onClick = marcar) { Text("Marcar", color = Color.White) }
+                TextButton(onClick = {
+                    if (andando) r.pause() else r.start()
+                    andando = !andando
+                }, enabled = !fallo) { Text(if (andando) "Pausar" else "Ver", color = Color.White) }
+                TextButton(onClick = cerrar) { Text("Cerrar", color = Color.White) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PedirContrasena(titulo: String, ayuda: String, nueva: Boolean, cancelar: () -> Unit, listo: (String) -> Unit) {
+    var una by remember { mutableStateOf("") }
+    var otra by remember { mutableStateOf("") }
+    val oculta = remember { PasswordVisualTransformation() }
+    val teclado = KeyboardOptions(keyboardType = KeyboardType.Password)
+    val falta = when {
+        !nueva -> if (una.isEmpty()) "" else null
+        una.length < 8 -> "Mínimo 8 caracteres"
+        una != otra -> "Las dos deben ser iguales"
+        else -> null
+    }
+    AlertDialog(
+        onDismissRequest = cancelar,
+        title = { Text(titulo) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(ayuda)
+                OutlinedTextField(
+                    una, { una = it }, label = { Text("Contraseña") }, singleLine = true,
+                    visualTransformation = oculta, keyboardOptions = teclado,
+                )
+                if (nueva) OutlinedTextField(
+                    otra, { otra = it }, label = { Text("Repítela") }, singleLine = true,
+                    visualTransformation = oculta, keyboardOptions = teclado,
+                )
+                if (una.isNotEmpty() && !falta.isNullOrEmpty()) Apagado(falta)
+            }
+        },
+        confirmButton = { TextButton(onClick = { listo(una) }, enabled = falta == null) { Text("Listo") } },
+        dismissButton = { TextButton(onClick = cancelar) { Text("Cancelar") } },
+    )
 }

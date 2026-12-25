@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
@@ -46,6 +47,8 @@ fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit, posicion: 
     val videos = remember(medios) { medios.filter { it.esVideo }.sortedByDescending { it.peso } }
     val porRevisar = remember(medios, modelo.conservadas, modelo.marcadas) { modelo.cola().size }
     val avance = modelo.avance
+    val hoy = java.time.LocalDate.now()
+    val recuerdos = remember(medios, hoy) { recuerdos(medios, hoy, java.time.ZoneId.systemDefault()) }
     val sobran = remember(modelo.duplicadas) { modelo.duplicadas.flatMap { it.drop(1) } }
     fun ir(p: Pantalla): () -> Unit = { modelo.pantalla = p }
 
@@ -94,6 +97,15 @@ fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit, posicion: 
                         else "Comparando fotos… ${(avance * 100).toInt()} %",
                     )
                 }
+            }
+        }
+        item {
+            Button(onClick = {
+                modelo.pasoGuia = 0
+                modelo.pantalla = Pantalla.Guiada
+            }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Iconos.magia, null, Modifier.size(24.dp))
+                Text("Limpieza guiada")
             }
         }
         if (parcial) item {
@@ -148,8 +160,16 @@ fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit, posicion: 
                 Modifier.fillMaxWidth().height(148.dp), ir(Pantalla.Editar),
             )
         }
+        if (recuerdos.isNotEmpty()) item {
+            val (ano, lista) = recuerdos.first()
+            Tarjeta(
+                "Un día como hoy", haceAnos(ano, hoy) + " · ${recuerdos.sumOf { it.second.size }} recuerdos",
+                lista.firstOrNull { !it.esVideo } ?: lista.first(), Modifier.fillMaxWidth().height(148.dp), ir(Pantalla.Recuerdos),
+            )
+        }
         item {
             Grupo("Crear") {
+                Fila("Escáner", "Códigos QR de menús y documentos a PDF", ir(Pantalla.Escaner))
                 Fila("Collage", "Une de 2 a 6 fotos", ir(Pantalla.Collage))
                 Fila("Fotos a PDF", "Recibos y documentos en un archivo", ir(Pantalla.Pdf))
                 Fila("Recortar video", "Quita partes o saca una foto", ir(Pantalla.Cortar))
@@ -162,7 +182,14 @@ fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit, posicion: 
                 Fila("WhatsApp", "Fotos, videos, audios y stickers", ir(Pantalla.WhatsApp))
                 Fila("Apps sin usar", "Las que no abres hace 30 días", ir(Pantalla.SinUsar))
                 Fila("Archivos pesados", "Del más pesado al más liviano", ir(Pantalla.Archivos))
-                Fila("Papelera", cuenta(modelo.papelera, "", null), ir(Pantalla.Papelera), ultima = true)
+                Fila(
+                    "Papelera",
+                    (modelo.papelera.size + modelo.archivosTirados.size).let { n ->
+                        if (n == 0) "Nada por aquí"
+                        else "$n · ${peso(modelo.papelera.total() + modelo.archivosTirados.sumOf { it.peso })}"
+                    },
+                    ir(Pantalla.Papelera), ultima = true,
+                )
             }
         }
         item {

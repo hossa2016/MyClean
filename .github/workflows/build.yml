@@ -24,16 +24,19 @@ jobs:
       - name: Probar y compilar
         run: |
           chmod +x gradlew
-          ./gradlew testDebugUnitTest assembleDebug --stacktrace
+          ./gradlew testDebugUnitTest assembleRelease --stacktrace
 
       - name: Comprobar que no pide internet
         run: |
           A=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)/aapt2
-          $A dump permissions app/build/outputs/apk/debug/app-debug.apk | tee permisos.txt
+          APK=app/build/outputs/apk/release/app-release.apk
+          $A dump permissions $APK | tee permisos.txt
           ! grep -q 'android.permission.INTERNET' permisos.txt
+          # Una versión de prueba dejaría abierta la carpeta privada.
+          ! $A dump badging $APK | grep -q 'application-debuggable'
 
       - name: Preparar APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk limpia-fotos.apk
+        run: cp app/build/outputs/apk/release/app-release.apk limpia-fotos.apk
 
       - uses: actions/upload-artifact@v4
         with:

@@ -81,7 +81,7 @@ private fun pedirAccesoTotal(c: Context) {
     }
 }
 
-private fun raices(c: Context): List<File> =
+internal fun raices(c: Context): List<File> =
     c.getSystemService(StorageManager::class.java).storageVolumes
         .mapNotNull { it.directory }
         .ifEmpty { listOf(Environment.getExternalStorageDirectory()) }
@@ -131,8 +131,7 @@ fun Archivos(
     fuente: Fuente,
     criterio: Criterio,
     ordenarPor: (Criterio) -> Unit,
-    alLiberar: (Long) -> Unit,
-    alBorrar: () -> Unit,
+    tirar: suspend (List<Archivo>) -> Int,
     volver: () -> Unit,
 ) {
     val c = LocalContext.current
@@ -174,6 +173,17 @@ fun Archivos(
     val elegidos = remember(todos, marcados) { todos.orEmpty().filter { it.ruta in marcados } }
     val pesoElegido = Formatter.formatShortFileSize(c, elegidos.sumOf { it.peso })
 
+    fun tirarElegidos() {
+        borrando = true
+        val lote = elegidos
+        alcance.launch {
+            val fallaron = tirar(lote)
+            borrando = false
+            if (fallaron > 0) Toast.makeText(c, "$fallaron no se pudieron mover", Toast.LENGTH_LONG).show()
+            vuelta++
+        }
+    }
+
     Marco(
         fuente.titulo,
         volver,
@@ -187,14 +197,14 @@ fun Archivos(
         abajo = {
             if (elegidos.isNotEmpty()) Surface(color = Color.Transparent) {
                 Button(
-                    onClick = { confirmar = true },
+                    onClick = { if (elegidos.any { it.esCopiaDeWhatsApp }) confirmar = true else tirarElegidos() },
                     enabled = !borrando,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError,
                     ),
-                ) { Text(if (borrando) "Borrando…" else "Borrar ${elegidos.size} · $pesoElegido") }
+                ) { Text(if (borrando) "Moviendo…" else "A la papelera ${elegidos.size} · $pesoElegido") }
             }
         },
     ) { relleno ->
@@ -235,51 +245,98 @@ fun Archivos(
 
     if (confirmar) AlertDialog(
         onDismissRequest = { confirmar = false },
-        title = { Text("¿Borrar para siempre?") },
+        title = { Text("Son copias de WhatsApp") },
         text = {
             Text(
-                "${elegidos.size} archivos, $pesoElegido. Aquí no pasan por la papelera: " +
-                    "no se pueden recuperar." +
-                    if (elegidos.any { it.esCopiaDeWhatsApp }) {
-                        "\n\nOjo: marcaste copias de seguridad de WhatsApp. Sin ellas podrías perder " +
-                            "chats si cambias de teléfono."
-                    } else {
-                        ""
-                    },
+                "Marcaste copias de seguridad de tus chats. Sin ellas podrías perder conversaciones si cambias de " +
+                    "teléfono. Puedes restaurarlas desde la papelera durante 30 días.",
             )
         },
         confirmButton = {
             TextButton(onClick = {
                 confirmar = false
-                borrando = true
-                val lote = elegidos
-                alcance.launch {
-                    val borrados = withContext(Dispatchers.IO) {
-                        lote.filter { a ->
-                            try {
-                                File(a.ruta).delete()
-                            } catch (e: Exception) {
-                                false
-                            }
-                        }
-                    }
-                    borrando = false
-                    val fallaron = lote.size - borrados.size
-                    if (fallaron > 0) Toast.makeText(
-                        c, "$fallaron no se pudieron borrar", Toast.LENGTH_LONG,
-                    ).show()
-                    alLiberar(borrados.sumOf { it.peso })
-                    vuelta++
-                    alBorrar()
-                }
-            }) { Text("Borrar", color = MaterialTheme.colorScheme.error) }
+                tirarElegidos()
+            }) { Text("Mover igual", color = MaterialTheme.colorScheme.error) }
         },
         dismissButton = { TextButton(onClick = { confirmar = false }) { Text("Cancelar") } },
     )
 }
 
+/** Papelera de todo lo que no pasa por la de Android: documentos, audios, APK y archivos de WhatsApp. */
 @Composable
-private fun FilaArchivo(a: Archivo, marcado: Boolean, ver: () -> Unit, alternar: () -> Unit) {
+fun ArchivosTirados(modelo: Modelo, arriba: @Composable () -> Unit) {
+    val c = LocalContext.current
+    val todos = modelo.archivosTirados
+    var marcados by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmar by remember { mutableStateOf(false) }
+    val elegidos = todos.filter { it.clave in marcados }
+    Marco(
+        "Papelera", modelo::atras,
+        acciones = {
+            if (todos.isNotEmpty()) TextButton(onClick = {
+                marcados = if (elegidos.size == todos.size) emptySet() else todos.mapTo(HashSet()) { it.clave }
+            }) { Text(if (elegidos.size == todos.size) "Ninguno" else "Todos") }
+        },
+        abajo = {
+            if (elegidos.isNotEmpty()) Row(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(onClick = {
+                    modelo.restaurarArchivos(elegidos)
+                    marcados = emptySet()
+                }) { Text("Restaurar") }
+                Button(
+                    onClick = { confirmar = true }, modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text("Borrar ${elegidos.size} · ${peso(elegidos.sumOf { it.peso })}", maxLines = 1) }
+            }
+        },
+    ) { relleno ->
+        Column(Modifier.fillMaxSize().padding(relleno)) {
+            arriba()
+            if (todos.isEmpty()) Vacio(PaddingValues(0.dp), "No hay archivos aquí")
+            else {
+                Apagado(
+                    "Siguen ocupando espacio. Se borran solos a los 30 días de estar aquí.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+                    items(todos, key = { it.clave }) { e ->
+                        val a = remember(e.clave) {
+                            Archivo(
+                                e.archivo.path, e.nombre, "Estaba en ${File(e.original).parentFile?.name.orEmpty()}", e.peso,
+                                e.fecha, Tipo.de(e.nombre),
+                            )
+                        }
+                        FilaArchivo(a, e.clave in marcados, null) {
+                            marcados = if (e.clave in marcados) marcados - e.clave else marcados + e.clave
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (confirmar) BorrarParaSiempre(elegidos.size, elegidos.sumOf { it.peso }, { confirmar = false }) {
+        confirmar = false
+        modelo.borrarArchivos(elegidos)
+        marcados = emptySet()
+    }
+}
+
+@Composable
+fun BorrarParaSiempre(cuantos: Int, bytes: Long, cancelar: () -> Unit, borrar: () -> Unit) = AlertDialog(
+    onDismissRequest = cancelar,
+    title = { Text("¿Borrar para siempre?") },
+    text = { Text("$cuantos archivos, ${peso(bytes)}. Esto ya no se puede deshacer.") },
+    confirmButton = { TextButton(onClick = borrar) { Text("Borrar", color = MaterialTheme.colorScheme.error) } },
+    dismissButton = { TextButton(onClick = cancelar) { Text("Cancelar") } },
+)
+
+@Composable
+private fun FilaArchivo(a: Archivo, marcado: Boolean, ver: (() -> Unit)?, alternar: () -> Unit) {
     val c = LocalContext.current
     Row(
         Modifier.fillMaxWidth().clickable(onClick = alternar).padding(horizontal = 8.dp, vertical = 6.dp),
@@ -313,6 +370,6 @@ private fun FilaArchivo(a: Archivo, marcado: Boolean, ver: () -> Unit, alternar:
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        TextButton(onClick = ver) { Text("Abrir") }
+        if (ver != null) TextButton(onClick = ver) { Text("Abrir") }
     }
 }

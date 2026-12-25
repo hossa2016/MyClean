@@ -8,6 +8,7 @@ import android.provider.MediaStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -22,7 +23,7 @@ import kotlinx.coroutines.withContext
 
 enum class Pantalla {
     Inicio, Duplicadas, Parecidas, Borrosas, Capturas, Videos, Deslizar, Comprimir,
-    Papelera, Editar, Collage, Pdf, Cortar, Privada, Archivos, WhatsApp, Mapa, SinUsar, Bateria, Historial,
+    Papelera, Editar, Collage, Pdf, Cortar, Privada, Guiada, Escaner, Recuerdos, Archivos, WhatsApp, Mapa, SinUsar, Bateria, Historial,
 }
 
 enum class Orden(val texto: String) {
@@ -38,7 +39,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     private val resolver = app.contentResolver
     private val ajustes = app.getSharedPreferences("limpia", Context.MODE_PRIVATE)
     private val cache = CacheHuellas(app)
-    val compresor = Compresor(app, viewModelScope)
+    val compresor = Compresor.de(app)
 
     var pantalla by mutableStateOf(Pantalla.Inicio)
     var editando by mutableStateOf<Medio?>(null)
@@ -136,6 +137,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             medios = emptyList()
             papelera = emptyList()
         }
+        leerTirados()
         medirEspacio()
         podar()
         cargado = true
@@ -198,6 +200,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                         // Una borrosa nunca es la sugerida si hay otra nítida.
                         g.mapNotNull { porId[it] }.sortedWith(mejorPrimero).sortedBy { it.id in malas }
                     }
+                    .filterNot { g -> descartado(g) }
                     .sortedByDescending { g -> g.maxOf { it.momento } }
                 borrosas = huellas.filter { it.nitidez < LIMITE_BORROSA }
                     .sortedBy { it.nitidez }.mapNotNull { porId[it.id] }
@@ -216,14 +219,21 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             // Solo pueden ser copias exactas los archivos que pesan lo mismo.
             val candidatos = lista.filter { it.peso > 0 }.groupBy { it.peso }.values.filter { it.size > 1 }
             val salida = mutableListOf<List<Medio>>()
+            // Lo ya leído en análisis anteriores no se vuelve a leer.
+            val sabidos = CacheResumenes.cargar(getApplication())
+            val nuevos = HashMap<String, String>()
             candidatos.forEachIndexed { i, mismos ->
                 ensureActive()
-                mismos.groupBy { m -> Biblioteca.resumen(resolver, m) { isActive } }
+                mismos.groupBy { m ->
+                    val clave = "${m.id}:${m.modificado}:${m.peso}"
+                    (sabidos[clave] ?: Biblioteca.resumen(resolver, m) { isActive })?.also { nuevos[clave] = it }
+                }
                     .forEach { (resumen, g) ->
                         if (resumen != null && g.size > 1) salida += g.sortedWith(mejorPrimero)
                     }
                 avisar((i + 1f) / candidatos.size)
             }
+            CacheResumenes.guardar(getApplication(), nuevos)
             salida.sortedByDescending { g -> g.first().peso * (g.size - 1) }
         }
 
@@ -243,6 +253,85 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             if (faltan.isNotEmpty()) cache.guardar(fotos, listas)
             listas.values.toList()
         }
+
+    // ---------- Grupos descartados ----------
+
+    private var descartadas: List<Set<Long>> = ajustes.getString("descartadas", "").orEmpty().split(';')
+        .map { g -> g.split(',').mapNotNull { it.toLongOrNull() }.toSet() }.filter { it.isNotEmpty() }
+
+    /** Si al grupo le llega una foto nueva, vuelve a salir. */
+    private fun descartado(g: List<Medio>) = descartadas.any { d -> g.all { it.id in d } }
+
+    fun noSonParecidas(g: List<Medio>) {
+        descartadas = descartadas + setOf(g.mapTo(HashSet()) { it.id })
+        ajustes.edit().putString("descartadas", descartadas.joinToString(";") { it.joinToString(",") }).apply()
+        marcar(Pantalla.Parecidas, marcadasEn(Pantalla.Parecidas) - g.map { it.id }.toSet())
+        parecidas = parecidas.filterNot { descartado(it) }
+    }
+
+    // ---------- Papelera de archivos ----------
+
+    private val papeleraArchivos by lazy { PapeleraArchivos(raices(app)) }
+    var archivosTirados by mutableStateOf<List<EnPapelera>>(emptyList())
+        private set
+
+    private suspend fun leerTirados() {
+        archivosTirados = if (!android.os.Environment.isExternalStorageManager()) emptyList()
+        else withContext(Dispatchers.IO) {
+            papeleraArchivos.caducar(System.currentTimeMillis())
+            papeleraArchivos.lista()
+        }
+    }
+
+    /** Devuelve cuántos no se pudieron mover. */
+    suspend fun tirar(lista: List<Archivo>): Int {
+        val malos = withContext(Dispatchers.IO) {
+            lista.count { !papeleraArchivos.mover(java.io.File(it.ruta), System.currentTimeMillis()) }
+        }
+        refrescar()
+        val bien = lista.size - malos
+        if (bien > 0) mensaje = "$bien en la papelera. Vacíala para liberar el espacio."
+        return malos
+    }
+
+    fun restaurarArchivos(lista: List<EnPapelera>) {
+        viewModelScope.launch {
+            val vueltos = withContext(Dispatchers.IO) { lista.mapNotNull { papeleraArchivos.restaurar(it) } }
+            // Para que las fotos y videos vuelvan a salir en la galería.
+            android.media.MediaScannerConnection.scanFile(
+                getApplication(), vueltos.map { it.path }.toTypedArray(), null, null,
+            )
+            mensaje = "${vueltos.size} de vuelta en su carpeta"
+            refrescar()
+        }
+    }
+
+    fun borrarArchivos(lista: List<EnPapelera>) {
+        viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                lista.sumOf { e -> e.peso.let { p -> if (papeleraArchivos.borrar(e)) p else 0L } }
+            }
+            refrescar()
+            anotarLiberado(bytes)
+        }
+    }
+
+    // ---------- Limpieza guiada ----------
+
+    var pasoGuia by mutableStateOf(0)
+
+    /** A dónde vuelve la flecha: normalmente al inicio, o a la limpieza guiada si se vino de ahí. */
+    private var regreso = Pantalla.Inicio
+
+    fun visitar(p: Pantalla, desde: Pantalla) {
+        regreso = desde
+        pantalla = p
+    }
+
+    fun atras() {
+        pantalla = if (pantalla == regreso) Pantalla.Inicio else regreso
+        regreso = Pantalla.Inicio
+    }
 
     // ---------- Orden de las listas ----------
 
@@ -411,7 +500,27 @@ class Modelo(app: Application) : AndroidViewModel(app) {
 
     // ---------- Carpeta privada ----------
 
-    fun abrirCofre() = enCofre("Abriendo…") { escondidas = withContext(Dispatchers.IO) { cofre.lista() } }
+    var ilegibles by mutableStateOf(0)
+        private set
+
+    fun abrirCofre() = enCofre("Abriendo…") {
+        escondidas = withContext(Dispatchers.IO) { cofre.lista() }
+        ilegibles = cofre.ilegibles
+    }
+
+    fun copiarCofre(contrasena: String) = enCofre("Creando la copia…") {
+        val n = withContext(Dispatchers.IO) { cofre.exportar(contrasena) { trabajoCofre = it } }
+        mensaje = "Copia de $n lista y comprobada, en Descargas, carpeta Limpia Fotos"
+    }
+
+    fun restaurarCofre(uri: android.net.Uri, contrasena: String) = enCofre("Leyendo la copia…") {
+        try {
+            val (nuevas, repetidas) = withContext(Dispatchers.IO) { cofre.importar(uri, contrasena) { trabajoCofre = it } }
+            mensaje = "$nuevas recuperadas" + if (repetidas > 0) ", $repetidas ya estaban" else ""
+        } finally {
+            actualizarCofre()
+        }
+    }
 
     fun cerrarCofre() {
         escondidas = null
@@ -500,14 +609,22 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         return nuevo
     }
 
-    /** Al terminar deja marcados solo los originales que ya tienen su versión liviana. */
-    fun comprimir(lista: List<Medio>, calidad: Calidad) = compresor.empezar(lista, calidad) { r ->
-        val buenos = r.filter { it.error == null }
-        ajustes.edit().apply {
-            buenos.forEach { putLong("comprimido_${it.original.id}", it.nuevoPeso) }
-        }.apply()
-        refrescar()
-        marcar(Pantalla.Comprimir, buenos.mapTo(HashSet()) { it.original.id })
+    fun comprimir(lista: List<Medio>, calidad: Calidad) = compresor.empezar(lista, calidad)
+
+    init {
+        // Al terminar, aunque la app se haya cerrado y vuelto a abrir, deja marcados los originales
+        // que ya tienen su versión liviana.
+        viewModelScope.launch {
+            snapshotFlow { compresor.actual == null && compresor.resultados.isNotEmpty() }.collect { listo ->
+                if (listo) {
+                    refrescar()
+                    marcar(
+                        Pantalla.Comprimir,
+                        compresor.resultados.filter { it.error == null }.mapTo(HashSet()) { it.original.id },
+                    )
+                }
+            }
+        }
     }
 
     fun cambiarRecordatorio(si: Boolean) {

@@ -156,7 +156,7 @@ fun ElegirVarias(
 }
 
 @Composable
-private fun Trabajando(texto: String) {
+fun Trabajando(texto: String) {
     BackHandler {}
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = .75f)).clickable(enabled = false) {},
@@ -171,7 +171,7 @@ private fun Trabajando(texto: String) {
 }
 
 @Composable
-private fun Guardado(titulo: String, texto: String, compartir: () -> Unit, seguir: () -> Unit, listo: () -> Unit) {
+fun Guardado(titulo: String, texto: String, compartir: () -> Unit, seguir: () -> Unit, listo: () -> Unit) {
     AlertDialog(
         onDismissRequest = seguir,
         title = { Text(titulo) },
@@ -434,8 +434,8 @@ private fun borde() = MaterialTheme.colorScheme.primary
 
 // ---------- Fotos a PDF ----------
 
-private suspend fun crearPdf(
-    c: Context, fotos: List<Medio>, nombre: String, documento: Boolean, carta: Boolean, avisar: (Int) -> Unit,
+internal suspend fun crearPdf(
+    c: Context, fotos: List<() -> Bitmap>, nombre: String, documento: Boolean, carta: Boolean, avisar: (Int) -> Unit,
 ): Pair<Uri, Long> = withContext(Dispatchers.IO) {
     val r = c.contentResolver
     val limpio = nombre.replace(Regex("[\\\\/:*?\"<>|]"), " ").trim().ifEmpty { "Fotos ${ahora()}" }
@@ -451,12 +451,12 @@ private suspend fun crearPdf(
     try {
         checkNotNull(r.openOutputStream(uri)) { "No pude crear el PDF" }.buffered(1 shl 16).use { s ->
             val pdf = EscritorPdf(s, carta)
-            fotos.forEachIndexed { i, m ->
+            fotos.forEachIndexed { i, abrirFoto ->
                 avisar(i + 1)
                 var b = try {
-                    Taller.abrir(c, m.uri, 4_000_000)
+                    abrirFoto()
                 } catch (e: Exception) {
-                    throw IllegalStateException("No pude abrir ${m.nombre}")
+                    throw IllegalStateException("No pude abrir la página ${i + 1}")
                 }
                 if (documento) {
                     val p = IntArray(b.width * b.height)
@@ -520,7 +520,9 @@ fun FotosAPdf(modelo: Modelo) {
                             haciendo = 1
                             alcance.launch {
                                 try {
-                                    hecho = crearPdf(c, paginas, nombre, documento, carta) { haciendo = it }
+                                    hecho = crearPdf(
+                                        c, paginas.map { m -> { Taller.abrir(c, m.uri, 4_000_000) } }, nombre, documento, carta,
+                                    ) { haciendo = it }
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: Exception) {

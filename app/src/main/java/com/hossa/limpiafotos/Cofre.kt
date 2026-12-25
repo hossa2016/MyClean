@@ -4,16 +4,20 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
+import android.net.Uri
 import android.provider.MediaStore
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.security.DigestInputStream
 import java.security.DigestOutputStream
@@ -28,7 +32,11 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import kotlin.math.max
 
-class Escondida(val clave: String, val nombre: String, val carpeta: String, val momento: Long, val tipo: String, val peso: Long)
+class Escondida(
+    val clave: String, val nombre: String, val carpeta: String, val momento: Long, val tipo: String, val peso: Long,
+) {
+    val esVideo get() = tipo.startsWith("video/")
+}
 
 /**
  * Fotos cifradas en el espacio interno de la app. La llave de las fotos se guarda envuelta con otra
@@ -89,7 +97,12 @@ class Cofre(private val c: Context) {
     private fun leer(f: File): ByteArray =
         ByteArrayOutputStream().also { s -> f.inputStream().buffered().use { Cifrado.descifrar(it, s, llave()) } }.toByteArray()
 
+    /** Cuántas no se pudieron leer en la última lista: nunca se callan. */
+    var ilegibles = 0
+        private set
+
     fun lista(): List<Escondida> {
+        ilegibles = 0
         // Restos de un guardado que se interrumpió: sin sus datos, la original nunca se borró.
         dir.listFiles().orEmpty().filter { it.name.endsWith(".tmp") }.forEach { it.delete() }
         return dir.listFiles().orEmpty().filter { it.name.endsWith(".datos") }.mapNotNull { f ->
@@ -101,6 +114,7 @@ class Cofre(private val c: Context) {
                     archivo(clave, "foto").length(),
                 )
             } catch (e: Exception) {
+                ilegibles++
                 null
             }
         }.sortedByDescending { it.momento }
@@ -112,7 +126,7 @@ class Cofre(private val c: Context) {
         val foto = archivo(clave, "foto")
         try {
             val antes = MessageDigest.getInstance("SHA-256")
-            checkNotNull(c.contentResolver.openInputStream(m.uri)) { "No pude abrir ${m.nombre}" }.use { e ->
+            checkNotNull(c.contentResolver.openInputStream(conUbicacion(c, m.uri))) { "No pude abrir ${m.nombre}" }.use { e ->
                 escribir(foto) { Cifrado.cifrar(DigestInputStream(e, antes), it, llave()) }
             }
             val despues = MessageDigest.getInstance("SHA-256")
@@ -120,7 +134,9 @@ class Cofre(private val c: Context) {
             check(antes.digest().contentEquals(despues.digest())) { "La copia de ${m.nombre} no quedó igual" }
 
             val mini = ByteArrayOutputStream()
-            Taller.abrir(c, m.uri, 120_000).compress(Bitmap.CompressFormat.JPEG, 80, mini)
+            val chica = if (m.esVideo) c.contentResolver.loadThumbnail(m.uri, android.util.Size(400, 400), null)
+            else Taller.abrir(c, m.uri, 120_000)
+            chica.compress(Bitmap.CompressFormat.JPEG, 80, mini)
             cifrar(mini.toByteArray(), archivo(clave, "mini"))
             val datos = JSONObject().put("nombre", m.nombre).put("carpeta", m.carpeta).put("momento", m.momento)
                 .put("tipo", c.contentResolver.getType(m.uri) ?: "image/jpeg")
@@ -157,7 +173,11 @@ class Cofre(private val c: Context) {
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri = checkNotNull(
-            r.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), valores),
+            r.insert(
+                if (e.esVideo) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                valores,
+            ),
         ) { "No pude devolver la foto" }
         try {
             // Si el archivo estuviera dañado, descifrar da error y la foto se queda aquí.
@@ -167,7 +187,7 @@ class Cofre(private val c: Context) {
                     .use { Cifrado.descifrar(it, DigestOutputStream(s, antes), llave()) }
             }
             val despues = MessageDigest.getInstance("SHA-256")
-            checkNotNull(r.openInputStream(uri)).use { vaciar(DigestInputStream(it, despues)) }
+            checkNotNull(r.openInputStream(conUbicacion(c, uri))).use { vaciar(DigestInputStream(it, despues)) }
             check(antes.digest().contentEquals(despues.digest())) { "No pude devolver la foto" }
             val listo = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
             check(r.update(uri, listo, null, null) == 1) { "No pude devolver la foto" }
@@ -176,6 +196,130 @@ class Cofre(private val c: Context) {
             throw x
         }
         borrar(e.clave)
+    }
+
+    /** Para ver un video sin dejar una copia descifrada en el teléfono. */
+    fun lector(e: Escondida) = LectorCifrado(RandomAccessFile(archivo(e.clave, "foto"), "r"), llave())
+
+    /**
+     * Crea en Descargas un archivo cifrado con la contraseña y lo vuelve a leer entero para
+     * comprobarlo. Sirve en otro teléfono: no depende del chip de este.
+     */
+    fun exportar(contrasena: String, avisar: (String) -> Unit): Int {
+        val todas = lista()
+        check(todas.isNotEmpty()) { "No hay nada que copiar" }
+        check(ilegibles == 0) { "Hay $ilegibles que no se pueden leer. Devuelve las demás a la galería primero" }
+        val r = c.contentResolver
+        val valores = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "Copia privada ${java.time.LocalDate.now()}.lfcopia")
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Limpia Fotos/")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val uri = checkNotNull(
+            r.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), valores),
+        ) { "No pude crear la copia" }
+        try {
+            val antes = MessageDigest.getInstance("SHA-256")
+            checkNotNull(r.openOutputStream(uri)) { "No pude crear la copia" }.buffered(1 shl 16).use { s ->
+                val sal = ByteArray(16).also { SecureRandom().nextBytes(it) }
+                s.write(MARCA_COPIA)
+                s.write(sal)
+                val cifrada = SalidaCifrada(s, Cifrado.llaveDe(contrasena, sal, VUELTAS))
+                val d = DataOutputStream(DigestOutputStream(cifrada, antes))
+                d.writeInt(todas.size)
+                todas.forEachIndexed { i, e ->
+                    avisar("Copiando ${i + 1} de ${todas.size}…")
+                    d.write(paquete(leer(archivo(e.clave, "datos"))))
+                    d.write(paquete(leer(archivo(e.clave, "mini"))))
+                    lector(e).let {
+                        d.writeLong(it.largo)
+                        it.cerrar()
+                    }
+                    archivo(e.clave, "foto").inputStream().buffered().use { Cifrado.descifrar(it, d, llave()) }
+                }
+                d.flush()
+                cifrada.terminar()
+            }
+            avisar("Comprobando la copia…")
+            val despues = MessageDigest.getInstance("SHA-256")
+            abrirCopia(uri, contrasena) { vaciar(DigestInputStream(it, despues)) }
+            check(antes.digest().contentEquals(despues.digest())) { "La copia no quedó bien. Intenta de nuevo" }
+            val listo = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            check(r.update(uri, listo, null, null) == 1) { "No pude guardar la copia" }
+        } catch (x: Throwable) {
+            r.delete(uri, null, null)
+            throw x
+        }
+        return todas.size
+    }
+
+    private fun paquete(b: ByteArray) = java.nio.ByteBuffer.allocate(4 + b.size).putInt(b.size).put(b).array()
+
+    private fun <T> abrirCopia(uri: Uri, contrasena: String, usar: (InputStream) -> T): T =
+        checkNotNull(c.contentResolver.openInputStream(uri)) { "No pude abrir ese archivo" }.buffered(1 shl 16).use { e ->
+            val marca = ByteArray(MARCA_COPIA.size)
+            val sal = ByteArray(16)
+            check(Cifrado.llenar(e, marca) == marca.size && marca.contentEquals(MARCA_COPIA) && Cifrado.llenar(e, sal) == 16) {
+                "Ese archivo no es una copia de la carpeta privada"
+            }
+            usar(EntradaCifrada(e, Cifrado.llaveDe(contrasena, sal, VUELTAS)))
+        }
+
+    /** Devuelve cuántas entraron y cuántas ya estaban. */
+    fun importar(uri: Uri, contrasena: String, avisar: (String) -> Unit): Pair<Int, Int> {
+        val sabidas = lista().mapTo(HashSet()) { "${it.nombre}|${it.momento}|${it.peso}" }
+        var nuevas = 0
+        var repetidas = 0
+        abrirCopia(uri, contrasena) { claro ->
+            val d = DataInputStream(claro)
+            val total = try {
+                d.readInt()
+            } catch (x: java.io.IOException) {
+                throw IllegalStateException("La contraseña no es correcta, o el archivo está dañado")
+            }
+            try {
+                repeat(total) { i ->
+                    avisar("Recuperando ${i + 1} de $total…")
+                    val datos = ByteArray(d.readInt()).also { d.readFully(it) }
+                    val mini = ByteArray(d.readInt()).also { d.readFully(it) }
+                    val largo = d.readLong()
+                    val clave = UUID.randomUUID().toString()
+                    try {
+                        val foto = archivo(clave, "foto")
+                        escribir(foto) { Cifrado.cifrar(Tramo(d, largo), it, llave()) }
+                        check(largoDe(foto) == largo) { "La copia está incompleta" }
+                        val j = JSONObject(String(datos))
+                        if (sabidas.add("${j.getString("nombre")}|${j.getLong("momento")}|${foto.length()}")) {
+                            cifrar(mini, archivo(clave, "mini"))
+                            cifrar(datos, archivo(clave, "datos"))
+                            nuevas++
+                        } else {
+                            borrar(clave)
+                            repetidas++
+                        }
+                    } catch (x: Throwable) {
+                        borrar(clave)
+                        throw x
+                    }
+                }
+            } catch (x: java.io.IOException) {
+                throw IllegalStateException("La copia está dañada. Alcancé a recuperar $nuevas")
+            }
+        }
+        return nuevas to repetidas
+    }
+
+    private fun largoDe(f: File) = RandomAccessFile(f, "r").use { LectorCifrado(it, llave()).largo }
+
+    /** Solo los próximos [falta] bytes, sin cerrar la entrada de abajo. */
+    private class Tramo(private val e: InputStream, private var falta: Long) : InputStream() {
+        override fun read(): Int = if (falta <= 0) -1 else e.read().also { if (it >= 0) falta-- }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (falta <= 0) return -1
+            return e.read(b, off, minOf(len.toLong(), falta).toInt()).also { if (it > 0) falta -= it }
+        }
     }
 
     fun borrar(clave: String) {
@@ -194,5 +338,7 @@ class Cofre(private val c: Context) {
 
     companion object {
         private const val ALIAS = "limpia_privada"
+        private const val VUELTAS = 600_000
+        private val MARCA_COPIA = "LFCOPIA1".toByteArray()
     }
 }

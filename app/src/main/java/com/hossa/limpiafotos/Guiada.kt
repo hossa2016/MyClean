@@ -1,0 +1,287 @@
+package com.hossa.limpiafotos
+
+import android.os.Environment
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+private enum class Paso(val titulo: String, val ayuda: String) {
+    Copias("Copias exactas", "Son archivos idénticos. Ya marqué los que sobran; la de la estrella se queda."),
+    Capturas("Capturas viejas", "Tienen más de 30 días. Quítale la marca a las que quieras guardar."),
+    Borrosas("Fotos borrosas", "Marca solo las que no quieras. Mantén presionada una para verla grande."),
+    WhatsApp("WhatsApp", "Suele ser lo que más espacio ocupa sin que uno se dé cuenta."),
+    Papelera("Vaciar la papelera", "Este es el paso que de verdad libera el espacio."),
+}
+
+/** Lleva de la mano por lo que conviene limpiar, saltándose lo que no tiene nada. */
+@Composable
+fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio) -> Unit) {
+    val c = LocalContext.current
+    val hace30 = remember { System.currentTimeMillis() - 30L * 86_400_000 }
+    val capturas = remember(modelo.medios) {
+        modelo.medios.filter { it.esCaptura && it.momento < hace30 }.sortedBy { it.momento }
+    }
+    val whatsapp by produceState<Long?>(null, modelo.medios) {
+        value = if (!Environment.isExternalStorageManager()) -1L
+        else withContext(Dispatchers.IO) { BuscaArchivos.deWhatsApp(raices(c)) { isActive }.sumOf { it.peso } }
+    }
+    val tirado = modelo.papelera.total() + modelo.archivosTirados.sumOf { it.peso }
+
+    fun hay(p: Paso) = when (p) {
+        Paso.Copias -> modelo.duplicadas.isNotEmpty()
+        Paso.Capturas -> capturas.isNotEmpty()
+        Paso.Borrosas -> modelo.borrosas.isNotEmpty()
+        Paso.WhatsApp -> whatsapp != 0L
+        Paso.Papelera -> tirado > 0
+    }
+
+    if (modelo.avance != null || !modelo.cargado) {
+        Marco("Limpieza guiada", modelo::atras) { r ->
+            Vacio(r, "Revisando tus fotos… ${((modelo.avance ?: 0f) * 100).toInt()} %")
+        }
+        return
+    }
+    val paso = Paso.entries.getOrNull(modelo.pasoGuia)
+    // El último paso con algo ya limpio no se salta, para que se vea que quedó listo.
+    var visto by remember { mutableStateOf<Paso?>(null) }
+    if (paso != null && !hay(paso) && visto != paso) {
+        LaunchedEffect(paso) { modelo.pasoGuia++ }
+        return
+    }
+    LaunchedEffect(paso) {
+        visto = paso
+        if (paso == Paso.Capturas) modelo.marcarTodas(Pantalla.Capturas, capturas)
+    }
+    val seguir = { modelo.pasoGuia++ }
+    val salir = {
+        modelo.pasoGuia = 0
+        modelo.atras()
+    }
+
+    Marco(
+        "Limpieza guiada", salir,
+        acciones = { if (paso != null) TextButton(onClick = seguir) { Text(if (hay(paso)) "Saltar" else "Seguir") } },
+        abajo = {
+            Column(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                val p = when (paso) {
+                    Paso.Copias -> Pantalla.Duplicadas
+                    Paso.Capturas -> Pantalla.Capturas
+                    Paso.Borrosas -> Pantalla.Borrosas
+                    else -> null
+                }
+                if (p != null) {
+                    val ids = modelo.marcadasEn(p)
+                    val elegidas = modelo.medios.filter { it.id in ids }
+                    if (elegidas.isNotEmpty()) Button(
+                        onClick = { ejecutar(p, Accion.Papelera) }, modifier = Modifier.fillMaxWidth(),
+                    ) { Text("A la papelera ${elegidas.size} · ${peso(elegidas.total())}") }
+                }
+                if (paso == null) Button(onClick = salir, modifier = Modifier.fillMaxWidth()) { Text("Listo") }
+            }
+        },
+    ) { relleno ->
+        Column(Modifier.fillMaxSize().padding(relleno).padding(horizontal = 16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Paso.entries.forEach { x ->
+                    val hecho = x.ordinal <= modelo.pasoGuia
+                    Box(
+                        Modifier.weight(1f).height(5.dp).background(
+                            if (hecho) Brush.linearGradient(brillo())
+                            else Brush.linearGradient(List(2) { MaterialTheme.colorScheme.onBackground.copy(alpha = .14f) }),
+                            CircleShape,
+                        ),
+                    )
+                }
+            }
+            if (paso == null) {
+                Column(
+                    Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier.size(96.dp).background(Brush.linearGradient(brillo()), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(Iconos.listo, null, Modifier.size(54.dp), tint = MaterialTheme.colorScheme.background) }
+                    Spacer(Modifier.height(20.dp))
+                    Text("Todo revisado", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Apagado("Te quedan ${peso(modelo.espacioLibre)} libres")
+                }
+                return@Column
+            }
+            Text(paso.titulo, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Apagado(if (hay(paso)) paso.ayuda else "Listo, aquí ya no queda nada.")
+            Spacer(Modifier.height(10.dp))
+            when (paso) {
+                Paso.Copias -> {
+                    val mejores = remember(modelo.duplicadas) { modelo.duplicadas.mapTo(HashSet()) { it.first().id } }
+                    Rejilla(modelo.duplicadas.flatten(), modelo, Pantalla.Duplicadas, mejores, ampliar)
+                }
+                Paso.Capturas -> Rejilla(capturas, modelo, Pantalla.Capturas, emptySet(), ampliar)
+                Paso.Borrosas -> Rejilla(modelo.borrosas, modelo, Pantalla.Borrosas, emptySet(), ampliar)
+                Paso.WhatsApp -> {
+                    val w = whatsapp
+                    Column(Modifier.fillMaxWidth().cristal().padding(20.dp)) {
+                        Text(
+                            if (w == null) "Midiendo…" else if (w < 0) "Falta un permiso" else peso(w),
+                            style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold,
+                        )
+                        Apagado(
+                            if (w != null && w < 0) "Ábrelo para dar acceso a los archivos."
+                            else "Ordenado por peso, para que empieces por lo más grande.",
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Button(
+                            onClick = { modelo.visitar(Pantalla.WhatsApp, Pantalla.Guiada) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Revisar WhatsApp") }
+                    }
+                }
+                Paso.Papelera -> Vaciar(modelo, ejecutar)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Rejilla(lista: List<Medio>, modelo: Modelo, p: Pantalla, mejores: Set<Long>, ampliar: (Medio) -> Unit) {
+    val ids = modelo.marcadasEn(p)
+    LazyVerticalGrid(
+        GridCells.Adaptive(110.dp),
+        contentPadding = PaddingValues(bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(lista, key = { it.id }) { m ->
+            Celda(m, m.id in ids, m.id in mejores, Modifier.aspectRatio(1f), { ampliar(m) }) { modelo.alternar(p, m) }
+        }
+    }
+}
+
+@Composable
+private fun Vaciar(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
+    var confirmar by remember { mutableStateOf(false) }
+    val galeria = modelo.papelera
+    val archivos = modelo.archivosTirados
+    val rojo = ButtonDefaults.buttonColors(
+        containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError,
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (galeria.isNotEmpty()) Column(Modifier.fillMaxWidth().cristal().padding(18.dp)) {
+            Text("${galeria.size} fotos y videos", fontWeight = FontWeight.SemiBold)
+            Text(peso(galeria.total()), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Button(
+                onClick = {
+                    modelo.marcarTodas(Pantalla.Papelera, galeria)
+                    ejecutar(Pantalla.Papelera, Accion.Borrar)
+                },
+                modifier = Modifier.fillMaxWidth(), colors = rojo,
+            ) { Text("Borrar para siempre") }
+        }
+        if (archivos.isNotEmpty()) Column(Modifier.fillMaxWidth().cristal().padding(18.dp)) {
+            Text("${archivos.size} archivos", fontWeight = FontWeight.SemiBold)
+            Text(
+                peso(archivos.sumOf { it.peso }), style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(10.dp))
+            Button(onClick = { confirmar = true }, modifier = Modifier.fillMaxWidth(), colors = rojo) {
+                Text("Borrar para siempre")
+            }
+        }
+        if (galeria.isNotEmpty() || archivos.isNotEmpty()) TextButton(
+            onClick = { modelo.visitar(Pantalla.Papelera, Pantalla.Guiada) },
+        ) { Text("Ver qué hay antes de borrar") }
+    }
+    if (confirmar) BorrarParaSiempre(archivos.size, archivos.sumOf { it.peso }, { confirmar = false }) {
+        confirmar = false
+        modelo.borrarArchivos(archivos)
+    }
+}
+
+// ---------- Un día como hoy ----------
+
+/** Fotos y videos de este mismo día en años anteriores, del más reciente al más viejo. */
+fun recuerdos(medios: List<Medio>, hoy: LocalDate, zona: ZoneId): List<Pair<Int, List<Medio>>> =
+    medios.asSequence().filter { !it.esCaptura }
+        .map { it to Instant.ofEpochMilli(it.momento).atZone(zona).toLocalDate() }
+        .filter { (_, f) -> f.year < hoy.year && f.monthValue == hoy.monthValue && f.dayOfMonth == hoy.dayOfMonth }
+        .groupBy({ it.second.year }, { it.first })
+        .map { (a, l) -> a to l.sortedBy { it.momento } }.sortedByDescending { it.first }
+
+fun haceAnos(ano: Int, hoy: LocalDate) = (hoy.year - ano).let { if (it == 1) "Hace 1 año" else "Hace $it años" }
+
+@Composable
+fun Recuerdos(modelo: Modelo, ampliar: (Medio) -> Unit) {
+    val hoy = remember { LocalDate.now() }
+    val grupos = remember(modelo.medios) { recuerdos(modelo.medios, hoy, ZoneId.systemDefault()) }
+    Marco("Un día como hoy", modelo::atras) { relleno ->
+        if (grupos.isEmpty()) Vacio(relleno, "No hay fotos de este día en años anteriores")
+        else LazyColumn(
+            Modifier.fillMaxSize().padding(relleno), contentPadding = PaddingValues(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            items(grupos, key = { it.first }) { (ano, lista) ->
+                Column {
+                    Text(
+                        haceAnos(ano, hoy), Modifier.padding(horizontal = 16.dp),
+                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                    )
+                    Apagado("$ano · ${lista.size}", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        items(lista, key = { it.id }) { m ->
+                            Celda(m, false, false, Modifier.size(220.dp), { ampliar(m) }) { ampliar(m) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

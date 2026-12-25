@@ -213,6 +213,27 @@ class CacheHuellas(contexto: Context) {
     }
 }
 
+/** Resúmenes SHA-256 ya calculados, para no volver a leer los mismos archivos. */
+object CacheResumenes {
+    private fun archivo(c: Context) = File(c.filesDir, "resumenes.txt")
+
+    fun cargar(c: Context): Map<String, String> = try {
+        archivo(c).readLines().mapNotNull { l -> l.split(' ').takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
+    } catch (e: Exception) {
+        emptyMap()
+    }
+
+    fun guardar(c: Context, datos: Map<String, String>) {
+        try {
+            val t = File(archivo(c).path + ".tmp")
+            t.writeText(datos.entries.joinToString("\n") { "${it.key} ${it.value}" })
+            t.renameTo(archivo(c))
+        } catch (e: Exception) {
+            // Sin esto el próximo análisis solo tarda más.
+        }
+    }
+}
+
 object Miniaturas {
     /** Foto casi completa, para hacer zoom de verdad; los videos usan su miniatura. */
     suspend fun grande(resolver: ContentResolver, m: Medio): ImageBitmap? = withContext(hilos) {

@@ -151,7 +151,7 @@ fun Aplicacion(
         return
     }
 
-    BackHandler(enabled = modelo.pantalla != Pantalla.Inicio) { modelo.pantalla = Pantalla.Inicio }
+    BackHandler(enabled = modelo.pantalla != Pantalla.Inicio) { modelo.atras() }
 
     when (val p = modelo.pantalla) {
         Pantalla.Inicio -> Inicio(modelo, parcial, pedirAcceso, posicion)
@@ -179,28 +179,41 @@ fun Aplicacion(
             val lista = remember(modelo.medios) { modelo.medios.filter { it.esVideo } }
             Cuadricula(modelo, p, "Videos", lista, "", ejecutar) { ampliada = it }
         }
-        Pantalla.Papelera -> Cuadricula(
-            modelo, p, "Papelera", modelo.papelera,
-            "Esto sigue ocupando espacio hasta que lo borres. ", ejecutar,
-        ) { ampliada = it }
+        Pantalla.Papelera -> {
+            var archivos by remember { mutableStateOf(false) }
+            val cambiar: @Composable () -> Unit = {
+                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!archivos, { archivos = false }, { Text("Galería · ${modelo.papelera.size}") })
+                    FilterChip(archivos, { archivos = true }, { Text("Archivos · ${modelo.archivosTirados.size}") })
+                }
+            }
+            if (archivos) ArchivosTirados(modelo, cambiar)
+            else Cuadricula(
+                modelo, p, "Papelera", modelo.papelera,
+                "Esto sigue ocupando espacio hasta que lo borres. ", ejecutar, cambiar,
+            ) { ampliada = it }
+        }
+        Pantalla.Guiada -> Guiada(modelo, ejecutar) { ampliada = it }
+        Pantalla.Escaner -> Escaner(modelo)
+        Pantalla.Recuerdos -> Recuerdos(modelo) { ampliada = it }
         Pantalla.Deslizar -> Deslizar(modelo, ejecutar)
         Pantalla.Collage -> Collage(modelo)
         Pantalla.Pdf -> FotosAPdf(modelo)
-        Pantalla.Cortar -> ElegirVideo(modelo.medios, { modelo.pantalla = Pantalla.Inicio }) { modelo.cortandoVideo = it }
+        Pantalla.Cortar -> ElegirVideo(modelo.medios, modelo::atras) { modelo.cortandoVideo = it }
         Pantalla.Privada -> Privada(modelo, esconder)
-        Pantalla.Editar -> ElegirParaEditar(modelo.medios, { modelo.pantalla = Pantalla.Inicio }) { modelo.editando = it }
+        Pantalla.Editar -> ElegirParaEditar(modelo.medios, modelo::atras) { modelo.editando = it }
         Pantalla.Comprimir -> Comprimir(modelo, ejecutar)
-        Pantalla.Mapa -> Mapa { modelo.pantalla = Pantalla.Inicio }
-        Pantalla.SinUsar -> SinUsar { modelo.pantalla = Pantalla.Inicio }
+        Pantalla.Mapa -> Mapa { modelo.atras() }
+        Pantalla.SinUsar -> SinUsar { modelo.atras() }
         Pantalla.Historial -> Historial(modelo)
         Pantalla.WhatsApp -> Archivos(
-            Fuente.WhatsApp, modelo.criterio(p), { modelo.ordenarPor(p, it) }, modelo::anotarLiberado, modelo::recargar,
-        ) { modelo.pantalla = Pantalla.Inicio }
+            Fuente.WhatsApp, modelo.criterio(p), { modelo.ordenarPor(p, it) }, modelo::tirar,
+        ) { modelo.atras() }
         Pantalla.Archivos -> Archivos(
             Fuente.Telefono,
-            modelo.criterio(p), { modelo.ordenarPor(p, it) }, modelo::anotarLiberado, modelo::recargar,
-        ) { modelo.pantalla = Pantalla.Inicio }
-        Pantalla.Bateria -> Bateria { modelo.pantalla = Pantalla.Inicio }
+            modelo.criterio(p), { modelo.ordenarPor(p, it) }, modelo::tirar,
+        ) { modelo.atras() }
+        Pantalla.Bateria -> Bateria { modelo.atras() }
     }
 
     ampliada?.let { m ->
@@ -320,6 +333,7 @@ private fun Cuadricula(
     sinOrden: List<Medio>,
     ayuda: String,
     ejecutar: (Pantalla, Accion) -> Unit,
+    arriba: @Composable () -> Unit = {},
     ampliar: (Medio) -> Unit,
 ) {
     val criterio = modelo.criterio(p)
@@ -335,7 +349,7 @@ private fun Cuadricula(
     val ids = modelo.marcadasEn(p)
     Marco(
         titulo,
-        volver = { modelo.pantalla = Pantalla.Inicio },
+        volver = modelo::atras,
         acciones = {
             if (lista.isNotEmpty()) {
                 val todas = ids.size == lista.size
@@ -347,9 +361,13 @@ private fun Cuadricula(
         abajo = { BarraBorrar(modelo, p, lista, ejecutar) },
     ) { relleno ->
         if (lista.isEmpty()) {
-            Vacio(relleno, "No hay nada aquí")
+            Column(Modifier.fillMaxSize().padding(relleno)) {
+                arriba()
+                Vacio(PaddingValues(0.dp), "No hay nada aquí")
+            }
         } else {
             Column(Modifier.fillMaxSize().padding(relleno)) {
+                arriba()
                 Text(
                     "${ayuda}Toca para marcar, mantén presionado para ver.",
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -400,7 +418,7 @@ private fun Grupos(
     }
     Marco(
         titulo,
-        volver = { modelo.pantalla = Pantalla.Inicio },
+        volver = modelo::atras,
         acciones = {
             if (ids.isNotEmpty()) TextButton(onClick = { modelo.desmarcarTodas(p) }) { Text("Ninguna") }
         },
@@ -442,11 +460,12 @@ private fun Grupos(
                             }
                         }
                         if (p == Pantalla.Parecidas) Row(
-                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             TextButton(onClick = { comparando = g }) { Text("Comparar") }
                             TextButton(onClick = { modelo.marcarMenosLaMejor(g) }) { Text("Dejar la mejor") }
+                            TextButton(onClick = { modelo.noSonParecidas(g) }) { Text("No son parecidas") }
                         }
                     }
                 }
@@ -457,7 +476,7 @@ private fun Grupos(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Celda(
+fun Celda(
     m: Medio,
     marcada: Boolean,
     mejor: Boolean,
@@ -568,7 +587,7 @@ private fun Deslizar(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
     val cola = remember(modelo.medios, modelo.conservadas, modelo.marcadas, modelo.orden) { modelo.cola() }
     Marco(
         "${cola.size} por revisar",
-        volver = { modelo.pantalla = Pantalla.Inicio },
+        volver = modelo::atras,
         acciones = {
             BotonIcono(Iconos.deshacer, "Deshacer", { modelo.deshacer() }, enabled = modelo.historial.isNotEmpty())
         },

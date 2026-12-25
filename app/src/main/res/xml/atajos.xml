@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="escaner" android:icon="@drawable/atajo_qr" android:shortcutShortLabel="@string/atajo_qr">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.hossa.limpiafotos"
+            android:targetClass="com.hossa.limpiafotos.MainActivity">
+            <extra android:name="pantalla" android:value="Escaner" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="limpieza" android:icon="@drawable/atajo_limpiar" android:shortcutShortLabel="@string/atajo_limpiar">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.hossa.limpiafotos"
+            android:targetClass="com.hossa.limpiafotos.MainActivity">
+            <extra android:name="pantalla" android:value="Guiada" />
+        </intent>
+    </shortcut>
+    <shortcut android:shortcutId="editor" android:icon="@drawable/atajo_editar" android:shortcutShortLabel="@string/atajo_editar">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.hossa.limpiafotos"
+            android:targetClass="com.hossa.limpiafotos.MainActivity">
+            <extra android:name="pantalla" android:value="Editar" />
+        </intent>
+    </shortcut>
+</shortcuts>

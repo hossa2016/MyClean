@@ -1,0 +1,72 @@
+package com.hossa.limpiafotos
+
+import java.io.File
+import java.util.UUID
+
+class EnPapelera(val clave: String, val original: String, val fecha: Long, val archivo: File) {
+    val nombre get() = original.substringAfterLast('/')
+    val peso get() = archivo.length()
+}
+
+/**
+ * Papelera para cualquier archivo, no solo fotos y videos. Mover dentro de la misma memoria es
+ * instantáneo y no gasta espacio. Cada archivo lleva al lado una nota con su lugar de origen.
+ */
+class PapeleraArchivos(private val raices: List<File>) {
+    private fun carpeta(raiz: File) = File(raiz, CARPETA)
+
+    /** Devuelve false si no se pudo mover; en ese caso el archivo sigue donde estaba. */
+    fun mover(f: File, ahora: Long): Boolean {
+        val raiz = raices.filter { f.path.startsWith(it.path + "/") }.maxByOrNull { it.path.length } ?: return false
+        val dir = carpeta(raiz)
+        if (!f.isFile || (!dir.isDirectory && !dir.mkdirs())) return false
+        File(dir, ".nomedia").createNewFile()
+        val clave = UUID.randomUUID().toString()
+        val nota = File(dir, "$clave.nota")
+        val destino = File(dir, "$clave.dato")
+        return try {
+            // La nota va primero: nunca queda un archivo movido sin saber de dónde salió.
+            nota.writeText("$ahora\n${f.path}")
+            f.renameTo(destino).also { if (!it) nota.delete() }
+        } catch (e: Exception) {
+            if (!destino.exists()) nota.delete()
+            false
+        }
+    }
+
+    fun lista(): List<EnPapelera> = raices.flatMap { r ->
+        carpeta(r).listFiles().orEmpty().filter { it.name.endsWith(".nota") }.mapNotNull { n ->
+            val clave = n.name.removeSuffix(".nota")
+            val dato = File(n.parentFile, "$clave.dato")
+            val partes = n.readText().split("\n", limit = 2)
+            val fecha = partes[0].toLongOrNull()
+            if (fecha == null || partes.size < 2 || !dato.exists()) null else EnPapelera(clave, partes[1], fecha, dato)
+        }
+    }.sortedByDescending { it.peso }
+
+    /** Lo devuelve a su lugar; si ahí ya hay otro con ese nombre, le agrega un número. */
+    fun restaurar(e: EnPapelera): File? {
+        val donde = File(e.original)
+        donde.parentFile?.mkdirs()
+        var destino = donde
+        var i = 1
+        while (destino.exists()) {
+            val punto = donde.name.lastIndexOf('.').takeIf { it > 0 } ?: donde.name.length
+            destino = File(donde.parentFile, "${donde.name.take(punto)} (${i++})${donde.name.drop(punto)}")
+        }
+        if (!e.archivo.renameTo(destino)) return null
+        nota(e).delete()
+        return destino
+    }
+
+    fun borrar(e: EnPapelera): Boolean = e.archivo.delete().also { if (it) nota(e).delete() }
+
+    /** Quita lo que lleva más de 30 días, igual que la papelera de Android. */
+    fun caducar(ahora: Long) = lista().filter { ahora - it.fecha > 30L * 86_400_000 }.forEach { borrar(it) }
+
+    private fun nota(e: EnPapelera) = File(e.archivo.parentFile, "${e.clave}.nota")
+
+    companion object {
+        const val CARPETA = ".LimpiaFotos"
+    }
+}

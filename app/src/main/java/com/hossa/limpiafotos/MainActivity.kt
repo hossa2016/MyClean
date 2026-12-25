@@ -38,6 +38,8 @@ class MainActivity : ComponentActivity() {
             yaPedido = true
         }
 
+    private val pedirLugar = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -73,7 +75,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         revisarAcceso()
-        if (acceso != Acceso.Ninguno) modelo.recargar()
+        if (acceso != Acceso.Ninguno) {
+            modelo.recargar()
+            pedirUbicacion()
+        }
+        MiWidget.actualizar(this)
     }
 
     private fun lanzar(pendiente: PendingIntent) {
@@ -112,6 +118,14 @@ class MainActivity : ComponentActivity() {
                 else -> arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
             },
         )
+    }
+
+    /** Una sola vez: sin este permiso Android quita la ubicación al editar, comprimir o esconder. */
+    private fun pedirUbicacion() {
+        val ajustes = getSharedPreferences("limpia", MODE_PRIVATE)
+        if (tiene(Manifest.permission.ACCESS_MEDIA_LOCATION) || ajustes.getBoolean("pidio_ubicacion", false)) return
+        ajustes.edit().putBoolean("pidio_ubicacion", true).apply()
+        pedirLugar.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
     }
 
     private fun abrirAjustes() {

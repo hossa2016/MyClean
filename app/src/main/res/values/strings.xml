@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">Limpia Fotos</string>
+    <string name="widget_descripcion">Espacio libre, limpieza guiada y escáner</string>
+    <string name="atajo_qr">Escanear QR</string>
+    <string name="atajo_limpiar">Limpiar</string>
+    <string name="atajo_editar">Editar foto</string>
 </resources>

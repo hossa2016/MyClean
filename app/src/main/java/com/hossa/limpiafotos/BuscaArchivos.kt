@@ -55,7 +55,9 @@ object BuscaArchivos {
     fun buscar(raices: List<File>, minimo: Long = MINIMO, seguir: () -> Boolean = { true }): List<Archivo> {
         val salida = mutableListOf<Archivo>()
         for (raiz in raices) {
-            val privadas = setOf(File(raiz, "Android/data"), File(raiz, "Android/obb"))
+            val privadas = setOf(
+                File(raiz, "Android/data"), File(raiz, "Android/obb"), File(raiz, PapeleraArchivos.CARPETA),
+            )
             for (f in raiz.walkTopDown().onEnter { it !in privadas }) {
                 if (!seguir()) return salida
                 // Lo que ya está en la papelera del sistema o a medio descargar no se toca.

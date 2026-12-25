@@ -307,12 +307,15 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
         /** Conserva fecha y cámara. Si algo falla la foto igual sirve. */
         private fun copiarDatos(c: Context, de: Medio?, momento: Long, uri: Uri) {
             try {
-                val viejo = de?.let { m -> c.contentResolver.openInputStream(m.uri)?.use { ExifInterface(it) } }
+                val viejo = de?.let { m -> c.contentResolver.openInputStream(conUbicacion(c, m.uri))?.use { ExifInterface(it) } }
                 c.contentResolver.openFileDescriptor(uri, "rw")?.use { fd ->
                     val nuevo = ExifInterface(fd.fileDescriptor)
                     listOf(
                         ExifInterface.TAG_MAKE, ExifInterface.TAG_MODEL, ExifInterface.TAG_DATETIME,
                         ExifInterface.TAG_DATETIME_ORIGINAL, ExifInterface.TAG_OFFSET_TIME_ORIGINAL,
+                        ExifInterface.TAG_GPS_LATITUDE, ExifInterface.TAG_GPS_LATITUDE_REF,
+                        ExifInterface.TAG_GPS_LONGITUDE, ExifInterface.TAG_GPS_LONGITUDE_REF,
+                        ExifInterface.TAG_GPS_ALTITUDE, ExifInterface.TAG_GPS_ALTITUDE_REF,
                     ).forEach { t -> viejo?.getAttribute(t)?.let { nuevo.setAttribute(t, it) } }
                     if (nuevo.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL) == null) {
                         nuevo.setAttribute(
@@ -330,3 +333,9 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
         const val MARCA = "_editada"
     }
 }
+
+/** Android borra la ubicación de lo que entrega, salvo que se pida el original con este permiso. */
+fun conUbicacion(c: Context, uri: Uri): Uri =
+    if (c.checkSelfPermission(android.Manifest.permission.ACCESS_MEDIA_LOCATION) ==
+        android.content.pm.PackageManager.PERMISSION_GRANTED
+    ) MediaStore.setRequireOriginal(uri) else uri
