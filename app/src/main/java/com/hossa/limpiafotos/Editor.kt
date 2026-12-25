@@ -3,6 +3,7 @@ package com.hossa.limpiafotos
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -36,17 +37,16 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -90,31 +90,62 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private enum class Pestana(val texto: String) {
-    Mejorar("Mejorar"), Filtros("Filtros"), Ajustar("Ajustar"), Recortar("Recortar"),
-    Manchas("Quitar manchas"), Tapar("Tapar"), Texto("Texto"), Dibujar("Dibujar"),
+private enum class Pestana(val texto: String, val icono: ImageVector) {
+    Mejorar("Mejorar", Iconos.magia), Filtros("Filtros", Iconos.filtros), Ajustar("Ajustar", Iconos.ajustar),
+    Recortar("Recortar", Iconos.recortar), Manchas("Manchas", Iconos.borrador), Tapar("Tapar", Iconos.tapar),
+    Texto("Texto", Iconos.texto), Dibujar("Dibujar", Iconos.lapiz),
 }
 
 private class Perilla(
-    val nombre: String, val ayuda: String, val desdeCero: Boolean,
+    val nombre: String, val icono: ImageVector, val ayuda: String, val desdeCero: Boolean,
     val leer: (Ajustes) -> Float, val poner: (Ajustes, Float) -> Ajustes,
 )
 
 private val perillas = listOf(
-    Perilla("Luz", "Aclara u oscurece toda la foto", false, { it.luz }, { a, v -> a.copy(luz = v) }),
-    Perilla("Contraste", "Separa más lo claro de lo oscuro", false, { it.contraste }, { a, v -> a.copy(contraste = v) }),
-    Perilla("Zonas oscuras", "Deja ver lo que quedó en sombra", false, { it.sombras }, { a, v -> a.copy(sombras = v) }),
-    Perilla("Zonas claras", "Bájalo si el cielo quedó muy blanco", false, { it.luces }, { a, v -> a.copy(luces = v) }),
-    Perilla("Color", "Colores más vivos, o más apagados", false, { it.color }, { a, v -> a.copy(color = v) }),
-    Perilla("Calidez", "Izquierda azulado, derecha amarillo", false, { it.calidez }, { a, v -> a.copy(calidez = v) }),
-    Perilla("Nitidez", "Marca los detalles. Mucho se ve artificial", true, { it.nitidez }, { a, v -> a.copy(nitidez = v) }),
-    Perilla("Bordes oscuros", "Lleva la mirada al centro", true, { it.bordes }, { a, v -> a.copy(bordes = v) }),
-    Perilla("Efecto lavado", "Aspecto suave, de foto vieja", true, { it.desvanecer }, { a, v -> a.copy(desvanecer = v) }),
+    Perilla("Luz", Iconos.luz, "Aclara u oscurece toda la foto", false, { it.luz }, { a, v -> a.copy(luz = v) }),
+    Perilla("Contraste", Iconos.contraste, "Separa más lo claro de lo oscuro", false, { it.contraste }, { a, v -> a.copy(contraste = v) }),
+    Perilla("Zonas oscuras", Iconos.luna, "Deja ver lo que quedó en sombra", false, { it.sombras }, { a, v -> a.copy(sombras = v) }),
+    Perilla("Zonas claras", Iconos.nube, "Bájalo si el cielo quedó muy blanco", false, { it.luces }, { a, v -> a.copy(luces = v) }),
+    Perilla("Color", Iconos.gota, "Colores más vivos, o más apagados", false, { it.color }, { a, v -> a.copy(color = v) }),
+    Perilla("Calidez", Iconos.calor, "Izquierda azulado, derecha amarillo", false, { it.calidez }, { a, v -> a.copy(calidez = v) }),
+    Perilla("Nitidez", Iconos.nitidez, "Marca los detalles. Mucho se ve artificial", true, { it.nitidez }, { a, v -> a.copy(nitidez = v) }),
+    Perilla("Bordes oscuros", Iconos.bordes, "Lleva la mirada al centro", true, { it.bordes }, { a, v -> a.copy(bordes = v) }),
+    Perilla("Efecto lavado", Iconos.olas, "Aspecto suave, de foto vieja", true, { it.desvanecer }, { a, v -> a.copy(desvanecer = v) }),
 )
 
 private class Forma(val nombre: String, val proporcion: Float?)
@@ -210,6 +241,8 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
     var color by remember { mutableStateOf(colores[2]) }
     var elegido by remember { mutableStateOf<Int?>(null) }
     var escribiendo by remember { mutableStateOf<Letrero?>(null) }
+    var previa by remember { mutableStateOf<ImageBitmap?>(null) }
+    val barrido = remember { Animatable(0f) }
     var trazoVivo by remember { mutableStateOf<List<Offset>>(emptyList()) }
 
     val taller by produceState<Taller?>(null, m.id) {
@@ -254,14 +287,44 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+    // Al mejorar, un brillo recorre la foto y va dejando ver el resultado.
+    LaunchedEffect(previa) {
+        if (previa == null) return@LaunchedEffect
+        barrido.snapTo(0f)
+        delay(220)
+        barrido.animateTo(1f, tween(1100, easing = FastOutSlowInEasing))
+        previa = null
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        // La propia foto, muy difuminada, ilumina el fondo.
+        val luz = vista
+        if (luz != null && Build.VERSION.SDK_INT >= 31) {
+            Image(
+                luz, null,
+                Modifier.fillMaxSize().graphicsLayer {
+                    scaleX = 1.3f
+                    scaleY = 1.3f
+                }.blur(70.dp),
+                contentScale = ContentScale.Crop, alpha = .50f,
+            )
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = .45f)))
+        }
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { intentarSalir() }) { Text("Salir") }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                BotonIcono(Iconos.cerrar, "Salir", { intentarSalir() })
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { h.deshacer() }, enabled = h.puedeDeshacer) { Text("Deshacer") }
-                TextButton(onClick = { h.rehacer() }, enabled = h.puedeRehacer) { Text("Rehacer") }
-                Button(onClick = { guardar() }, enabled = e != ultimaGuardada && !guardando) { Text("Guardar") }
+                BotonIcono(Iconos.deshacer, "Deshacer", { h.deshacer() }, enabled = h.puedeDeshacer)
+                BotonIcono(Iconos.rehacer, "Rehacer", { h.rehacer() }, enabled = h.puedeRehacer)
+                LetraContenida(1.3f) {
+                    Button(onClick = { guardar() }, enabled = e != ultimaGuardada && !guardando) {
+                        Text("Guardar", maxLines = 1, softWrap = false)
+                    }
+                }
             }
             if (t == null) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -270,56 +333,60 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
                 return@Column
             }
 
-            Lienzo(
-                h, t, vista, pestana, formas[forma].proporcion, tamano, color, trazoVivo, elegido,
-                Modifier.weight(1f).fillMaxWidth(),
-                alTrazo = { trazoVivo = it },
-                alElegir = { elegido = it },
-                alAviso = { Toast.makeText(c, it, Toast.LENGTH_SHORT).show() },
-            )
-            Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
-                Text(
-                    "Mantén presionado para ver el antes",
-                    Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                Lienzo(
+                    h, t, vista, previa, { barrido.value }, pestana, formas[forma].proporcion, tamano, color, trazoVivo,
+                    Modifier.fillMaxSize(),
+                    alTrazo = { trazoVivo = it },
+                    alElegir = { elegido = it },
+                    alAviso = { Toast.makeText(c, it, Toast.LENGTH_SHORT).show() },
+                )
+                if (e != Edicion() && pestana != Pestana.Recortar) Box(
+                    Modifier.align(Alignment.BottomEnd).padding(16.dp).size(50.dp).clip(CircleShape)
+                        .background(Color.Black.copy(alpha = .45f)).cristal(CircleShape)
                         .pointerInput(Unit) {
                             detectTapGestures(onPress = {
                                 antes = true
                                 tryAwaitRelease()
                                 antes = false
                             })
-                        }.padding(horizontal = 16.dp, vertical = 8.dp),
-                    style = MaterialTheme.typography.labelLarge,
+                        }.semantics { contentDescription = "Mantén presionado para ver el antes" },
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Iconos.comparar, null, Modifier.size(25.dp), tint = Color.White) }
+                if (antes) Text(
+                    "Antes",
+                    Modifier.align(Alignment.TopCenter).padding(12.dp).background(Color.Black.copy(alpha = .6f), CircleShape)
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    color = Color.White, fontWeight = FontWeight.SemiBold,
                 )
             }
 
+            // Panel de cristal con la herramienta y, debajo, la barra para cambiarla.
             Column(
-                Modifier.fillMaxWidth().height(158.dp).padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.Center,
+                Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)
+                    .cristal(RoundedCornerShape(32.dp)).animateContentSize(spring(stiffness = Spring.StiffnessMediumLow)),
             ) {
-                when (pestana) {
-                    Pestana.Mejorar -> PanelMejorar(h, t)
-                    Pestana.Filtros -> PanelFiltros(h, t)
-                    Pestana.Ajustar -> PanelAjustar(h, perilla) { perilla = it }
-                    Pestana.Recortar -> PanelRecortar(h, t, forma) { forma = it }
-                    Pestana.Manchas -> PanelPincel(
-                        "Toca un grano, una mancha o un objeto pequeño y se borra. Acerca con dos dedos.",
-                        tamano, { tamano = it }, null, {},
-                    )
-                    Pestana.Tapar -> PanelPincel(
-                        "Pasa el dedo sobre una cara, una placa o un dato que no quieras mostrar.",
-                        tamano, { tamano = it }, null, {},
-                    )
-                    Pestana.Dibujar -> PanelPincel(
-                        "Dibuja con el dedo. Con dos dedos acercas.", tamano, { tamano = it }, color, { color = it },
-                    )
-                    Pestana.Texto -> PanelTexto(h, elegido, { elegido = it }) { escribiendo = it }
+                AnimatedContent(
+                    pestana, label = "panel",
+                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) },
+                ) { p ->
+                    Column(
+                        Modifier.fillMaxWidth().heightIn(min = 112.dp).padding(start = 16.dp, end = 16.dp, top = 14.dp),
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        when (p) {
+                            Pestana.Mejorar -> PanelMejorar(h, t) { previa = vista }
+                            Pestana.Filtros -> PanelFiltros(h, t)
+                            Pestana.Ajustar -> PanelAjustar(h, perilla) { perilla = it }
+                            Pestana.Recortar -> PanelRecortar(h, t, forma) { forma = it }
+                            Pestana.Manchas -> PanelPincel("Toca un grano o una mancha y desaparece", tamano, { tamano = it }, null, {})
+                            Pestana.Tapar -> PanelPincel("Pasa el dedo sobre una cara, placa o dato", tamano, { tamano = it }, null, {})
+                            Pestana.Dibujar -> PanelPincel(null, tamano, { tamano = it }, color, { color = it })
+                            Pestana.Texto -> PanelTexto(h, elegido, { elegido = it }) { escribiendo = it }
+                        }
+                    }
                 }
-            }
-            Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Pestana.entries.forEach { p -> FilterChip(pestana == p, { pestana = p }, { Text(p.texto) }) }
+                Herramientas(pestana) { pestana = it }
             }
         }
 
@@ -379,8 +446,8 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
 
 @Composable
 private fun Lienzo(
-    h: Historia, t: Taller, vista: ImageBitmap?, pestana: Pestana, proporcion: Float?, tamano: Float, color: Color,
-    vivo: List<Offset>, elegido: Int?, modifier: Modifier,
+    h: Historia, t: Taller, vista: ImageBitmap?, previa: ImageBitmap?, barrido: () -> Float, pestana: Pestana,
+    proporcion: Float?, tamano: Float, color: Color, vivo: List<Offset>, modifier: Modifier,
     alTrazo: (List<Offset>) -> Unit, alElegir: (Int?) -> Unit, alAviso: (String) -> Unit,
 ) {
     val alcance = rememberCoroutineScope()
@@ -388,7 +455,7 @@ private fun Lienzo(
     var caja by remember { mutableStateOf(IntSize.Zero) }
     val d = LocalDensity.current
     val radio = with(d) { (6 + tamano * 34).dp.toPx() }
-    val margen = with(d) { 18.dp.toPx() }
+    val margen = with(d) { 14.dp.toPx() }
     val cerca = with(d) { 40.dp.toPx() }
     val recortando = pestana == Pestana.Recortar
     LaunchedEffect(recortando) {
@@ -549,14 +616,27 @@ private fun Lienzo(
             }
         },
     ) {
+        val capa = Modifier.fillMaxSize().graphicsLayer {
+            scaleX = zoom.escala
+            scaleY = zoom.escala
+            translationX = zoom.corrida.x
+            translationY = zoom.corrida.y
+        }.padding(14.dp)
+        val brillo = MaterialTheme.colorScheme.primary
+        if (previa != null) Image(previa, null, capa, contentScale = ContentScale.Fit)
         if (vista != null) Image(
             vista, "Foto en edición",
-            Modifier.fillMaxSize().graphicsLayer {
-                scaleX = zoom.escala
-                scaleY = zoom.escala
-                translationX = zoom.corrida.x
-                translationY = zoom.corrida.y
-            }.padding(18.dp),
+            if (previa == null) capa else capa.drawWithContent {
+                val l = lugar(encuadre())
+                val x = l.left - margen + l.width * barrido()
+                clipRect(right = x) { this@drawWithContent.drawContent() }
+                val y = l.top - margen
+                drawRect(
+                    Brush.horizontalGradient(listOf(Color.Transparent, brillo.copy(alpha = .55f)), x - 60.dp.toPx(), x),
+                    Offset(max(l.left - margen, x - 60.dp.toPx()), y), Size(min(60.dp.toPx(), x - l.left + margen), l.height),
+                )
+                drawRect(Color.White, Offset(x - 1.dp.toPx(), y), Size(2.dp.toPx(), l.height))
+            },
             contentScale = ContentScale.Fit,
         )
         if (caja != IntSize.Zero) Canvas(Modifier.fillMaxSize()) {
@@ -601,12 +681,62 @@ private fun Lienzo(
 // ---------- Paneles ----------
 
 @Composable
-private fun PanelMejorar(h: Historia, t: Taller) {
+private fun Herramientas(actual: Pestana, elegir: (Pestana) -> Unit) {
+    val lista = rememberLazyListState()
+    // La herramienta elegida se acomoda para que se vean sus vecinas.
+    LaunchedEffect(actual) { lista.animateScrollToItem(max(0, actual.ordinal - 2)) }
+    LazyRow(
+        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp), lista,
+        contentPadding = PaddingValues(horizontal = 8.dp),
+    ) {
+        items(Pestana.entries, key = { it.name }) { p ->
+            Circulo(p.icono, p.texto, p == actual, Modifier.width(76.dp)) { elegir(p) }
+        }
+    }
+}
+
+/** Icono en un círculo con su nombre; el elegido se llena de color y crece un poco. */
+@Composable
+private fun Circulo(icono: ImageVector, texto: String, elegido: Boolean, modifier: Modifier, tocar: () -> Unit) {
+    val crece by animateFloatAsState(if (elegido) 1.08f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "circulo")
+    Column(
+        modifier.clip(RoundedCornerShape(20.dp)).clickable(role = Role.Tab, onClick = tocar).padding(vertical = 5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.graphicsLayer {
+                scaleX = crece
+                scaleY = crece
+            }.size(46.dp).then(
+                if (elegido) Modifier.shadow(12.dp, CircleShape, spotColor = brillo()[1], ambientColor = brillo()[1])
+                    .background(Brush.linearGradient(brillo()), CircleShape)
+                    .border(1.dp, Color.White.copy(alpha = .6f), CircleShape)
+                else Modifier.background(MaterialTheme.colorScheme.onBackground.copy(alpha = .08f), CircleShape),
+            ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icono, null, Modifier.size(23.dp),
+                tint = if (elegido) (if (isSystemInDarkTheme()) Color(0xFF00352D) else Color.White)
+                else MaterialTheme.colorScheme.onBackground,
+            )
+        }
+        Spacer(Modifier.height(5.dp))
+        LetraContenida {
+            Text(
+                texto, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, color = tinteElegido(elegido),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (elegido) FontWeight.Bold else FontWeight.Medium,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.PanelMejorar(h: Historia, t: Taller, alMejorar: () -> Unit) {
     val alcance = rememberCoroutineScope()
     val e = h.actual
     if (e.auto == null) {
-        Apagado("La app mira la foto y corrige sola la luz, el color y la nitidez.")
-        Spacer(Modifier.height(10.dp))
         Button(
             onClick = {
                 alcance.launch {
@@ -618,16 +748,22 @@ private fun PanelMejorar(h: Historia, t: Taller) {
                         chica.getPixels(p, 0, chica.width, 0, 0, chica.width, chica.height)
                         Revelado.automatico(p)
                     }
+                    alMejorar()
                     h.cambiar(h.actual.copy(auto = a, fuerzaAuto = 1f))
                 }
             },
-            modifier = Modifier.fillMaxWidth().height(54.dp),
-        ) { Text("Mejorar foto", style = MaterialTheme.typography.titleMedium) }
-    } else {
-        Deslizador("Cuánto mejorar", e.fuerzaAuto, 0f..2f, "Si se ve exagerada, bájalo", { h.fijar() }) {
-            h.actual = h.actual.copy(fuerzaAuto = it)
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Iconos.magia, null, Modifier.size(24.dp))
+            Text("Mejorar foto")
         }
-        TextButton(onClick = { h.cambiar(h.actual.copy(auto = null)) }) { Text("Quitar la mejora") }
+        Spacer(Modifier.height(10.dp))
+        Apagado("Luz, color y nitidez con un toque", Modifier.align(Alignment.CenterHorizontally))
+    } else {
+        Deslizador("Cuánto mejorar", e.fuerzaAuto, 0f..2f, { h.fijar() }) { h.actual = h.actual.copy(fuerzaAuto = it) }
+        TextButton(onClick = { h.cambiar(h.actual.copy(auto = null)) }, Modifier.align(Alignment.CenterHorizontally)) {
+            Text("Quitar la mejora")
+        }
     }
 }
 
@@ -637,7 +773,7 @@ private fun PanelFiltros(h: Historia, t: Taller) {
     val muestras by produceState<Map<Filtro, ImageBitmap>>(emptyMap(), e.auto, e.ajustes, e.giros, e.espejo) {
         value = withContext(Dispatchers.Default) {
             val b = t.original
-            val k = 180f / max(b.width, b.height)
+            val k = 240f / max(b.width, b.height)
             val chico = Taller(
                 Bitmap.createScaledBitmap(b, max(1, (b.width * k).toInt()), max(1, (b.height * k).toInt()), true),
             )
@@ -651,29 +787,34 @@ private fun PanelFiltros(h: Historia, t: Taller) {
             }
         }
     }
+    val forma = RoundedCornerShape(20.dp)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(Filtro.entries, key = { it.name }) { f ->
             val si = e.filtro == f
-            Column(
-                Modifier.width(74.dp).clickable { h.cambiar(h.actual.copy(filtro = f)) },
-                horizontalAlignment = Alignment.CenterHorizontally,
+            Box(
+                Modifier.size(78.dp, 96.dp).clip(forma).background(MaterialTheme.colorScheme.surfaceVariant)
+                    .clickable(role = Role.Tab) { h.cambiar(h.actual.copy(filtro = f)) }
+                    .then(
+                        if (si) Modifier.border(2.5.dp, Brush.linearGradient(brillo()), forma)
+                        else Modifier.border(1.dp, Color.White.copy(alpha = .18f), forma),
+                    ),
             ) {
-                Box(
-                    Modifier.size(70.dp).clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .border(
-                            if (si) 3.dp else 0.dp,
-                            if (si) MaterialTheme.colorScheme.primary else Color.Transparent, RoundedCornerShape(16.dp),
-                        ),
-                ) { muestras[f]?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
-                Text(
-                    f.texto, maxLines = 1, style = MaterialTheme.typography.labelSmall,
-                    fontWeight = if (si) FontWeight.Bold else FontWeight.Normal,
-                )
+                muestras[f]?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                LetraContenida(1.1f) {
+                    Text(
+                        f.texto,
+                        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .8f))))
+                            .padding(start = 5.dp, end = 5.dp, top = 14.dp, bottom = 7.dp),
+                        color = Color.White, maxLines = 2, textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (si) FontWeight.Bold else FontWeight.Medium,
+                    )
+                }
             }
         }
     }
-    if (e.filtro != Filtro.Original) Deslizador("Fuerza", e.fuerzaFiltro, 0f..1f, null, { h.fijar() }) {
+    if (e.filtro != Filtro.Original) Deslizador("Fuerza", e.fuerzaFiltro, 0f..1f, { h.fijar() }) {
         h.actual = h.actual.copy(fuerzaFiltro = it)
     }
 }
@@ -682,98 +823,175 @@ private fun PanelFiltros(h: Historia, t: Taller) {
 private fun PanelAjustar(h: Historia, cual: Int, elegir: (Int) -> Unit) {
     val e = h.actual
     val p = perillas[cual]
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        perillas.forEachIndexed { i, x ->
-            // El punto recuerda cuáles ya se movieron.
-            FilterChip(cual == i, { elegir(i) }, { Text(x.nombre + if (x.leer(e.ajustes) != 0f) " •" else "") })
+    val tonos = brillo()
+    val pista = MaterialTheme.colorScheme.onBackground.copy(alpha = .14f)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        itemsIndexed(perillas) { i, x ->
+            val v = x.leer(e.ajustes)
+            val si = i == cual
+            // Cada control es un reloj: el arco muestra cuánto se movió y hacia qué lado.
+            Box(
+                Modifier.size(58.dp).clip(CircleShape).clickable(onClickLabel = x.nombre, role = Role.Tab) { elegir(i) }
+                    .semantics { contentDescription = x.nombre }
+                    .drawBehind {
+                        val g = 3.5.dp.toPx()
+                        val m = Offset(g, g)
+                        val lado = Size(size.width - 2 * g, size.height - 2 * g)
+                        if (si) drawCircle(tonos[1].copy(alpha = .22f))
+                        drawArc(pista, 0f, 360f, false, m, lado, style = Stroke(g))
+                        if (v != 0f) drawArc(
+                            Brush.linearGradient(tonos), -90f, 360f * v, false, m, lado,
+                            style = Stroke(g, cap = StrokeCap.Round),
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                if (si && v != 0f) LetraContenida(1.1f) {
+                    Text("${(v * 100).roundToInt()}", color = tinteElegido(true), fontWeight = FontWeight.Bold)
+                } else Icon(x.icono, null, Modifier.size(25.dp), tint = tinteElegido(si))
+            }
         }
     }
-    Deslizador(p.nombre, p.leer(e.ajustes), (if (p.desdeCero) 0f else -1f)..1f, p.ayuda, { h.fijar() }) { v ->
+    Deslizador(p.nombre, p.leer(e.ajustes), (if (p.desdeCero) 0f else -1f)..1f, { h.fijar() }) { v ->
         // Cerca del centro se pega al cero, para poder volver sin afinar el pulso.
         h.actual = h.actual.copy(ajustes = p.poner(h.actual.ajustes, if (abs(v) < .04f) 0f else v))
     }
+    Apagado(p.ayuda)
 }
 
 @Composable
 private fun PanelRecortar(h: Historia, t: Taller, cual: Int, elegir: (Int) -> Unit) {
     val e = h.actual
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(false, {
-            // Con la foto en espejo, girar a la derecha en pantalla es girar al revés por dentro.
-            val g = (h.actual.giros + if (h.actual.espejo) 3 else 1) % 4
-            h.cambiar(h.actual.copy(giros = g, recorte = Marco01()))
-            elegir(0)
-        }, { Text("Girar") })
-        FilterChip(e.espejo, {
-            val r = h.actual.recorte
-            h.cambiar(
-                h.actual.copy(
-                    espejo = !h.actual.espejo, grados = -h.actual.grados, recorte = Marco01(1 - r.x1, r.y0, 1 - r.x0, r.y1),
-                ),
-            )
-        }, { Text("Espejo") })
-        formas.forEachIndexed { i, f ->
-            FilterChip(cual == i, {
-                elegir(i)
-                val q = encuadrar(t.original.width, t.original.height, h.actual, false)
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        item {
+            Circulo(Iconos.girar, "Girar", false, Modifier.width(72.dp)) {
+                // Con la foto en espejo, girar a la derecha en pantalla es girar al revés por dentro.
+                val g = (h.actual.giros + if (h.actual.espejo) 3 else 1) % 4
+                h.cambiar(h.actual.copy(giros = g, recorte = Marco01()))
+                elegir(0)
+            }
+        }
+        item {
+            Circulo(Iconos.espejo, "Espejo", e.espejo, Modifier.width(72.dp)) {
+                val r = h.actual.recorte
                 h.cambiar(
-                    h.actual.copy(recorte = f.proporcion?.let { Marco01.centrado(it / (q.ancho / q.alto)) } ?: Marco01()),
+                    h.actual.copy(
+                        espejo = !h.actual.espejo, grados = -h.actual.grados,
+                        recorte = Marco01(1 - r.x1, r.y0, 1 - r.x0, r.y1),
+                    ),
                 )
-            }, { Text(f.nombre) })
+            }
+        }
+        itemsIndexed(formas) { i, f ->
+            val si = cual == i
+            val color = tinteElegido(si)
+            Column(
+                Modifier.width(80.dp).clip(RoundedCornerShape(20.dp)).clickable(role = Role.Tab) {
+                    elegir(i)
+                    val q = encuadrar(t.original.width, t.original.height, h.actual, false)
+                    h.cambiar(
+                        h.actual.copy(recorte = f.proporcion?.let { Marco01.centrado(it / (q.ancho / q.alto)) } ?: Marco01()),
+                    )
+                }.padding(vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                // El dibujo tiene la forma real del recorte.
+                Canvas(Modifier.size(46.dp)) {
+                    val p = f.proporcion ?: 1.15f
+                    val lado = 32.dp.toPx()
+                    val z = if (p >= 1) Size(lado, lado / p) else Size(lado * p, lado)
+                    val o = Offset((size.width - z.width) / 2, (size.height - z.height) / 2)
+                    val radio = CornerRadius(5.dp.toPx())
+                    if (si) drawRoundRect(color.copy(alpha = .25f), o, z, radio)
+                    drawRoundRect(
+                        color, o, z, radio,
+                        style = Stroke(
+                            1.8.dp.toPx(),
+                            pathEffect = if (f.proporcion == null) PathEffect.dashPathEffect(floatArrayOf(12f, 9f)) else null,
+                        ),
+                    )
+                }
+                Spacer(Modifier.height(5.dp))
+                LetraContenida(1.1f) {
+                    Text(
+                        f.nombre, maxLines = 1, softWrap = false, color = color, style = MaterialTheme.typography.labelMedium,
+                        overflow = TextOverflow.Ellipsis, fontWeight = if (si) FontWeight.Bold else FontWeight.Medium,
+                    )
+                }
+            }
         }
     }
-    Deslizador("Enderezar", e.grados, -20f..20f, "Para cuando el horizonte quedó torcido", { h.fijar() }) { v ->
+    Deslizador("Enderezar", e.grados, -20f..20f, { h.fijar() }) { v ->
         h.actual = h.actual.copy(grados = if (abs(v) < .4f) 0f else v)
     }
 }
 
 @Composable
-private fun PanelPincel(ayuda: String, tamano: Float, cambiar: (Float) -> Unit, color: Color?, elegir: (Color) -> Unit) {
-    Apagado(ayuda)
+private fun PanelPincel(ayuda: String?, tamano: Float, cambiar: (Float) -> Unit, color: Color?, elegir: (Color) -> Unit) {
+    if (ayuda != null) Apagado(ayuda)
     if (color != null) Paleta(color, elegir)
-    Deslizador("Tamaño", tamano, 0f..1f, null, {}, cambiar)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Slider(tamano, cambiar, Modifier.weight(1f), descripcion = "Tamaño")
+        // Muestra del tamaño real del pincel.
+        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size((6 + tamano * 34).dp).background(color ?: MaterialTheme.colorScheme.primary, CircleShape)
+                    .border(1.dp, Color.White.copy(alpha = .6f), CircleShape),
+            )
+        }
+    }
 }
 
 @Composable
-private fun PanelTexto(h: Historia, elegido: Int?, elegir: (Int?) -> Unit, escribir: (Letrero) -> Unit) {
+private fun ColumnScope.PanelTexto(h: Historia, elegido: Int?, elegir: (Int?) -> Unit, escribir: (Letrero) -> Unit) {
     val e = h.actual
     val l = e.letreros.firstOrNull { it.id == elegido }
     fun poner(n: Letrero, fijar: Boolean) {
         h.actual = h.actual.copy(letreros = h.actual.letreros.map { if (it.id == n.id) n else it })
         if (fijar) h.fijar()
     }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(false, {
-            val r = e.recorte
-            escribir(Letrero((e.letreros.maxOfOrNull { it.id } ?: 0) + 1, "", (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2))
-        }, { Text("Agregar texto") })
-        if (l != null) {
-            FilterChip(false, { escribir(l) }, { Text("Cambiar") })
-            FilterChip(l.fondo, { poner(l.copy(fondo = !l.fondo), true) }, { Text("Con fondo") })
-            FilterChip(false, {
-                h.cambiar(h.actual.copy(letreros = h.actual.letreros.filter { it.id != l.id }))
-                elegir(null)
-            }, { Text("Quitar") })
-        }
+    val agregar = {
+        val r = e.recorte
+        escribir(Letrero((e.letreros.maxOfOrNull { it.id } ?: 0) + 1, "", (r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2))
     }
     if (l == null) {
-        Apagado(if (e.letreros.isEmpty()) "También puedes poner emojis." else "Toca un texto para cambiarlo o moverlo.")
+        Button(onClick = agregar, modifier = Modifier.fillMaxWidth()) {
+            Icon(Iconos.mas, null, Modifier.size(22.dp))
+            Text("Agregar texto")
+        }
+        Spacer(Modifier.height(10.dp))
+        Apagado(
+            if (e.letreros.isEmpty()) "También puedes poner emojis" else "Toca un texto para cambiarlo o moverlo",
+            Modifier.align(Alignment.CenterHorizontally),
+        )
     } else {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            Circulo(Iconos.mas, "Otro", false, Modifier.weight(1f)) { agregar() }
+            Circulo(Iconos.lapiz, "Cambiar", false, Modifier.weight(1f)) { escribir(l) }
+            Circulo(Iconos.fondo, "Fondo", l.fondo, Modifier.weight(1f)) { poner(l.copy(fondo = !l.fondo), true) }
+            Circulo(Iconos.basura, "Quitar", false, Modifier.weight(1f)) {
+                h.cambiar(h.actual.copy(letreros = h.actual.letreros.filter { it.id != l.id }))
+                elegir(null)
+            }
+        }
         Paleta(Color(l.color)) { poner(l.copy(color = it.toArgb()), true) }
-        Deslizador("Tamaño", l.tam, .03f..(.25f), null, { h.fijar() }) { poner(l.copy(tam = it), false) }
+        Slider(
+            l.tam, { poner(l.copy(tam = it), false) }, valueRange = .03f..(.25f), onValueChangeFinished = { h.fijar() },
+            descripcion = "Tamaño",
+        )
     }
 }
 
 @Composable
 private fun Paleta(actual: Color, elegir: (Color) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
         colores.forEach { x ->
+            val si = x == actual
             Box(
-                Modifier.size(34.dp).clip(CircleShape).background(x)
-                    .border(
-                        if (x == actual) 3.dp else 1.dp,
-                        if (x == actual) MaterialTheme.colorScheme.primary else Color.Gray, CircleShape,
-                    ).clickable { elegir(x) },
+                Modifier.size(38.dp).clip(CircleShape).clickable { elegir(x) }
+                    .then(if (si) Modifier.border(2.dp, Brush.linearGradient(brillo()), CircleShape) else Modifier)
+                    .padding(if (si) 5.dp else 3.dp).background(x, CircleShape)
+                    .border(1.dp, Color.White.copy(alpha = .45f), CircleShape),
             )
         }
     }
@@ -781,19 +999,18 @@ private fun Paleta(actual: Color, elegir: (Color) -> Unit) {
 
 @Composable
 private fun Deslizador(
-    nombre: String, valor: Float, rango: ClosedFloatingPointRange<Float>, ayuda: String?, alSoltar: () -> Unit,
-    cambiar: (Float) -> Unit,
+    nombre: String, valor: Float, rango: ClosedFloatingPointRange<Float>, alSoltar: () -> Unit, cambiar: (Float) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        Row(Modifier.fillMaxWidth()) {
             Text(nombre, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
             Text(
                 if (rango.endInclusive > 2) "%.1f°".format(valor)
-                else "${((valor - if (rango.start > 0) rango.start else 0f) / (rango.endInclusive - max(0f, rango.start)) * 100).roundToInt()}",
+                else "${(valor / rango.endInclusive * 100).roundToInt()}",
+                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
             )
         }
-        Slider(valor.coerceIn(rango), cambiar, Modifier.height(36.dp), valueRange = rango, onValueChangeFinished = alSoltar)
-        if (ayuda != null) Apagado(ayuda)
+        Slider(valor.coerceIn(rango), cambiar, valueRange = rango, onValueChangeFinished = alSoltar, descripcion = nombre)
     }
 }
 

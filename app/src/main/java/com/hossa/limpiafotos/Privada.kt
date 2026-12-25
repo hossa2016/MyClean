@@ -32,11 +32,9 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -165,7 +163,7 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
                 else TextButton(onClick = { marcadas = emptySet() }) { Text("Ninguna") }
             },
             abajo = {
-                if (elegidas.isNotEmpty()) Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+                if (elegidas.isNotEmpty()) Surface(color = Color.Transparent) {
                     Row(
                         Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),

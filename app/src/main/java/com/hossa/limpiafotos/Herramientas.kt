@@ -32,12 +32,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -362,7 +359,7 @@ fun Comprimir(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
         volver,
         abajo = {
             if (actual == null && hechos.isEmpty() && marcados.isNotEmpty()) {
-                Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+                Surface(color = Color.Transparent) {
                     Button(
                         onClick = {
                             elegidos = emptySet()

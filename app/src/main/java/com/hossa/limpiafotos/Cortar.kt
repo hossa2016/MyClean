@@ -26,12 +26,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,6 +57,19 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.abs
 
 @Composable
@@ -98,7 +107,6 @@ fun ElegirVideo(medios: List<Medio>, volver: () -> Unit, elegir: (Medio) -> Unit
 /** 75 300 ms = «1:15.3» */
 private fun tiempo(ms: Long) = String.format(Locale.US, "%d:%02d.%d", ms / 60000, ms / 1000 % 60, ms / 100 % 10)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
     val c = LocalContext.current
@@ -182,24 +190,12 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp))) {
-                tira.forEach { Image(it, null, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Crop) }
+            Tira(tira, rango, dur, punto, !k.cortando) { n, quien ->
+                if (andando) parar()
+                ir((if (quien == 0) n.start else n.endInclusive).toLong())
+                rango = n
             }
-            RangeSlider(
-                rango,
-                { n ->
-                    val a = n.start.coerceAtMost(dur - 500)
-                    val b = n.endInclusive.coerceAtLeast(a + 500)
-                    if (andando) parar()
-                    // Se muestra el cuadro del lado que se está moviendo.
-                    ir((if (abs(a - rango.start) > .5f) a else b).toLong())
-                    rango = a..b
-                },
-                // Que arrastrar desde el borde no cuente como el gesto de volver.
-                modifier = Modifier.systemGestureExclusion().padding(horizontal = 14.dp),
-                valueRange = 0f..dur,
-                enabled = !k.cortando,
-            )
+            Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth()) {
                 Text("De ${tiempo(rango.start.toLong())} a ${tiempo(rango.endInclusive.toLong())}", Modifier.weight(1f))
                 Text("Queda ${tiempo((rango.endInclusive - rango.start).toLong())}", fontWeight = FontWeight.SemiBold)
@@ -274,6 +270,74 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
                 }
             },
         )
+    }
+}
+
+/** Tira de cuadros del video con dos asas para elegir el tramo y una línea en el punto actual. */
+@Composable
+private fun Tira(
+    cuadros: List<ImageBitmap>, rango: ClosedFloatingPointRange<Float>, dur: Float, punto: Long, activa: Boolean,
+    cambiar: (ClosedFloatingPointRange<Float>, Int) -> Unit,
+) {
+    val tonos = brillo()
+    val ahora by rememberUpdatedState(rango)
+    val avisar by rememberUpdatedState(cambiar)
+    Box(
+        Modifier.fillMaxWidth().height(64.dp)
+            // Que arrastrar desde el borde no cuente como el gesto de volver.
+            .systemGestureExclusion()
+            .semantics { contentDescription = "Tramo del video" }
+            .pointerInput(activa, dur) {
+                if (!activa) return@pointerInput
+                val asa = 18.dp.toPx()
+                val util = size.width - 2 * asa
+                var cual = 0
+                var x = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { o ->
+                        val a = asa + ahora.start / dur * util
+                        val b = asa + ahora.endInclusive / dur * util
+                        cual = if (abs(o.x - a) <= abs(o.x - b)) 0 else 1
+                        x = if (cual == 0) a else b
+                    },
+                ) { c, d ->
+                    c.consume()
+                    x += d
+                    val v = ((x - asa) / util).coerceIn(0f, 1f) * dur
+                    val minimo = min(500f, dur)
+                    avisar(
+                        if (cual == 0) min(v, ahora.endInclusive - minimo).coerceAtLeast(0f)..ahora.endInclusive
+                        else ahora.start..max(v, ahora.start + minimo).coerceAtMost(dur),
+                        cual,
+                    )
+                }
+            },
+    ) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 18.dp).clip(RoundedCornerShape(6.dp))) {
+            cuadros.forEach { Image(it, null, Modifier.weight(1f).fillMaxHeight(), contentScale = ContentScale.Crop) }
+        }
+        Canvas(Modifier.fillMaxSize()) {
+            val asa = 18.dp.toPx()
+            val util = size.width - 2 * asa
+            val a = asa + rango.start / dur * util
+            val b = asa + rango.endInclusive / dur * util
+            val velo = Color.Black.copy(alpha = .62f)
+            drawRect(velo, Offset(asa, 0f), Size(max(0f, a - asa), size.height))
+            drawRect(velo, Offset(b, 0f), Size(max(0f, size.width - asa - b), size.height))
+            val g = 3.dp.toPx()
+            val pincel = Brush.linearGradient(tonos)
+            drawRect(pincel, Offset(a, 0f), Size(b - a, g))
+            drawRect(pincel, Offset(a, size.height - g), Size(b - a, g))
+            for (x in listOf(a - asa, b)) {
+                drawRoundRect(pincel, Offset(x, 0f), Size(asa, size.height), CornerRadius(7.dp.toPx()))
+                drawLine(
+                    Color(0xFF00352D), Offset(x + asa / 2, size.height * .36f), Offset(x + asa / 2, size.height * .64f),
+                    2.5.dp.toPx(), StrokeCap.Round,
+                )
+            }
+            val p = (asa + punto / dur * util).coerceIn(a, b)
+            drawLine(Color.White, Offset(p, 0f), Offset(p, size.height), 2.5.dp.toPx())
+        }
     }
 }
 

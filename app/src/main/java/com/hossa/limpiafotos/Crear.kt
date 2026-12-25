@@ -44,12 +44,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -111,7 +108,7 @@ fun ElegirVarias(
         volver,
         acciones = { if (elegidas.isNotEmpty()) TextButton(onClick = { elegidas = emptyList() }) { Text("Ninguna") } },
         abajo = {
-            if (elegidas.size >= minimo) Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+            if (elegidas.size >= minimo) Surface(color = Color.Transparent) {
                 Button(
                     onClick = { listo(elegidas) },
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
@@ -518,7 +515,7 @@ fun FotosAPdf(modelo: Modelo) {
         Marco(
             "Fotos a PDF", volver,
             abajo = {
-                Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
+                Surface(color = Color.Transparent) {
                     Button(
                         onClick = {
                             haciendo = 1

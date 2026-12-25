@@ -17,6 +17,10 @@ adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.
 adb shell appops set $PK MANAGE_EXTERNAL_STORAGE allow
 adb shell settings put global heads_up_notifications_enabled 0
 adb shell appops set $PK GET_USAGE_STATS allow
+# Como el teléfono de Hernán: pantalla más angosta y letra grande.
+adb shell wm density 457
+adb shell settings put system font_scale 1.6
+sleep 3
 adb logcat -c
 adb shell am instrument -w $PK.test/androidx.test.runner.AndroidJUnitRunner | tee salida/resultado.txt
 adb pull /sdcard/Android/data/$PK/files/capturas/. salida/ || true

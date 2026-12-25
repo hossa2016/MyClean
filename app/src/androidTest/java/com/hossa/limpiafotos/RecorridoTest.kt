@@ -105,8 +105,8 @@ class RecorridoTest {
             }
             Thread.sleep(3500)
             val w = d.displayWidth
-            val y = d.findObject(By.textStartsWith("De 0:0")).visibleBounds.top - 60
-            d.swipe(w * 9 / 100, y, w * 35 / 100, y, 40)
+            val y = d.findObject(By.textStartsWith("De 0:0")).visibleBounds.top - 100
+            d.swipe(w * 6 / 100, y, w * 35 / 100, y, 40)
             Thread.sleep(1500)
             foto("84_cortar")
             tocar("Sacar foto")
@@ -131,6 +131,8 @@ class RecorridoTest {
             Thread.sleep(2500)
             foto("71_editor")
             tocar("Mejorar foto")
+            Thread.sleep(400)
+            foto("71b_barrido")
             Thread.sleep(1500)
             foto("72_mejorada")
             tocar("Filtros")
@@ -139,7 +141,7 @@ class RecorridoTest {
             Thread.sleep(1200)
             foto("73_filtro")
             tocar("Ajustar")
-            tocar("Contraste")
+            d.findObject(By.desc("Contraste")).click()
             foto("74_ajustar")
             val w = d.displayWidth
             val h = d.displayHeight
@@ -148,12 +150,12 @@ class RecorridoTest {
             tocar("Cuadrada")
             Thread.sleep(800)
             foto("75_recortar")
-            d.swipe(w * 16 / 100, h * 243 / 1000, w * 35 / 100, h * 35 / 100, 30)
+            d.swipe(w / 2, h * 35 / 100, w * 60 / 100, h * 35 / 100, 30)
             Thread.sleep(800)
             foto("75b_estirado")
             d.swipe(w * 9 / 10, pestanas, w / 5, pestanas, 25)
             Thread.sleep(800)
-            tocar("Quitar manchas")
+            tocar("Manchas")
             d.click(w / 2, h * 2 / 5)
             Thread.sleep(1500)
             tocar("Tapar")
@@ -175,11 +177,11 @@ class RecorridoTest {
             d.swipe(w / 2, h * 40 / 100, w / 2, h * 28 / 100, 30)
             Thread.sleep(1000)
             foto("78_texto")
-            tocar("Con fondo")
+            tocar("Fondo")
             Thread.sleep(800)
             foto("78b_fondo")
-            tocar("Deshacer")
-            tocar("Rehacer")
+            d.findObject(By.desc("Deshacer")).click()
+            Thread.sleep(500); d.findObject(By.desc("Rehacer")).click(); Thread.sleep(500)
             tocar("Guardar")
             d.wait(Until.hasObject(By.text("Foto guardada")), 60000)
             foto("79_guardada")
