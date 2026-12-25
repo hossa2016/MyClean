@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
 
 enum class Pantalla {
     Inicio, Duplicadas, Parecidas, Borrosas, Capturas, Videos, Deslizar, Comprimir,
-    Papelera, Archivos, WhatsApp, Mapa, SinUsar, Bateria, Historial,
+    Papelera, Editar, Archivos, WhatsApp, Mapa, SinUsar, Bateria, Historial,
 }
 
 enum class Orden(val texto: String) {
@@ -41,6 +41,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     val compresor = Compresor(app, viewModelScope)
 
     var pantalla by mutableStateOf(Pantalla.Inicio)
+    var editando by mutableStateOf<Medio?>(null)
     var cargado by mutableStateOf(false)
         private set
     var medios by mutableStateOf<List<Medio>>(emptyList())
@@ -174,7 +175,9 @@ class Modelo(app: Application) : AndroidViewModel(app) {
 
                 // De cada copia exacta solo se compara una, para no repetir grupos.
                 val sobrantes = grupos.flatMap { it.drop(1) }.mapTo(HashSet()) { it.id }
-                val fotos = lista.filter { !it.esVideo && !it.esCaptura && it.id !in sobrantes }
+                val fotos = lista.filter { !it.esVideo && !it.esCaptura && it.id !in sobrantes &&
+                        // Una copia editada no compite con su original.
+                        Taller.MARCA !in it.nombre }
                 ajustes.edit().putLong("copias", grupos.sumOf { g -> g.drop(1).sumOf { it.peso } }).apply()
                 val huellas = withContext(Dispatchers.IO) {
                     calcularHuellas(fotos) { avance = 0.2f + it * 0.75f }

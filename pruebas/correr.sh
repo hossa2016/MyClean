@@ -20,6 +20,8 @@ adb shell appops set $PK GET_USAGE_STATS allow
 adb logcat -c
 adb shell am instrument -w $PK.test/androidx.test.runner.AndroidJUnitRunner | tee salida/resultado.txt
 adb pull /sdcard/Android/data/$PK/files/capturas/. salida/ || true
+adb shell "ls -l /sdcard/DCIM/Camera/ | grep editada" > salida/editada.txt
+for f in $(adb shell "ls /sdcard/DCIM/Camera/ | grep editada" | tr -d "\r"); do adb pull "/sdcard/DCIM/Camera/$f" salida/final_editada.jpg; done
 adb shell run-as $PK cat files/huellas.txt > salida/huellas.txt
 adb shell content query --uri content://media/external/images/media --projection _id:_display_name > salida/ids.txt
 adb shell content query --uri content://media/external/video/media --projection _display_name:_size:width:height:duration:datetaken > salida/videos.txt

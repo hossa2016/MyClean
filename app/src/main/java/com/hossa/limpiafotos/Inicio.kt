@@ -143,6 +143,13 @@ fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit, posicion: 
             )
         }
         item {
+            Tarjeta(
+                "Editar fotos", "Mejorar con un toque, filtros, recortar, texto y más",
+                remember(medios) { medios.filter { !it.esVideo && !it.esCaptura }.maxByOrNull { it.momento } },
+                Modifier.fillMaxWidth().height(148.dp), ir(Pantalla.Editar),
+            )
+        }
+        item {
             Grupo("Liberar espacio") {
                 Fila("Comprimir videos", "Pesan menos sin borrarlos", ir(Pantalla.Comprimir))
                 Fila("WhatsApp", "Fotos, videos, audios y stickers", ir(Pantalla.WhatsApp))

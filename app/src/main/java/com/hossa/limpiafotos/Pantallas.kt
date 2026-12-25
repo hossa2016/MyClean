@@ -147,6 +147,11 @@ fun Aplicacion(
         onDispose { vista.keepScreenOn = false }
     }
 
+    modelo.editando?.let { m ->
+        Editor(m, alGuardar = modelo::recargar) { modelo.editando = null }
+        return
+    }
+
     BackHandler(enabled = modelo.pantalla != Pantalla.Inicio) { modelo.pantalla = Pantalla.Inicio }
 
     when (val p = modelo.pantalla) {
@@ -180,6 +185,7 @@ fun Aplicacion(
             "Esto sigue ocupando espacio hasta que lo borres. ", ejecutar,
         ) { ampliada = it }
         Pantalla.Deslizar -> Deslizar(modelo, ejecutar)
+        Pantalla.Editar -> ElegirParaEditar(modelo.medios, { modelo.pantalla = Pantalla.Inicio }) { modelo.editando = it }
         Pantalla.Comprimir -> Comprimir(modelo, ejecutar)
         Pantalla.Mapa -> Mapa { modelo.pantalla = Pantalla.Inicio }
         Pantalla.SinUsar -> SinUsar { modelo.pantalla = Pantalla.Inicio }
@@ -194,7 +200,13 @@ fun Aplicacion(
         Pantalla.Bateria -> Bateria { modelo.pantalla = Pantalla.Inicio }
     }
 
-    ampliada?.let { m -> Ampliada(m) { ampliada = null } }
+    ampliada?.let { m ->
+        val editar = {
+            ampliada = null
+            modelo.editando = m
+        }
+        Ampliada(m, if (m.esVideo || modelo.pantalla == Pantalla.Papelera) null else editar) { ampliada = null }
+    }
     modelo.liberado?.let { b ->
         BackHandler { modelo.liberado = null }
         Celebracion(b) { modelo.liberado = null }
@@ -511,7 +523,7 @@ fun Foto(m: Medio, lado: Int, modifier: Modifier, escala: ContentScale) {
 }
 
 @Composable
-private fun Ampliada(m: Medio, cerrar: () -> Unit) {
+private fun Ampliada(m: Medio, editar: (() -> Unit)?, cerrar: () -> Unit) {
     val contexto = LocalContext.current
     Dialog(cerrar, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
@@ -539,6 +551,7 @@ private fun Ampliada(m: Medio, cerrar: () -> Unit) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = "Reproducir", tint = Color.White)
                     }
                 }
+                if (editar != null) TextButton(onClick = editar) { Text("Editar", color = Color.White) }
                 TextButton(onClick = cerrar) { Text("Cerrar", color = Color.White) }
             }
         }
