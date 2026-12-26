@@ -199,6 +199,7 @@ class RecorridoTest {
             anotar("copias marcadas: $antes; tras quitar la marca y analizar otra vez: ${marcadas(Pantalla.Duplicadas)}")
             val primera = enModelo { m -> m.duplicadas.first()[1].also { m.alternar(Pantalla.Duplicadas, it) } }
             anotar("vuelve a marcarse a mano: ${primera!!.id in marcadas(Pantalla.Duplicadas)!!}")
+            enModelo { m -> m.duplicadas.flatMap { it.drop(1) }.filter { it.id !in m.marcadasEn(Pantalla.Duplicadas) }.forEach { m.alternar(Pantalla.Duplicadas, it) } }
         }
         paso("guiada") {
             ir(Pantalla.Guiada)
@@ -356,7 +357,7 @@ class RecorridoTest {
             ir(Pantalla.Mapa)
             Thread.sleep(3000)
             foto("20_mapa")
-            tocar("DCIM")
+            tocar("Cámara y fotos")
             foto("21_mapa_dentro")
             d.pressBack()
         }
@@ -412,8 +413,10 @@ class RecorridoTest {
             // Al salir de la app se tiene que cerrar sola.
             anotar("antes de salir, cerrada: ${cerrada()}")
             d.pressHome()
-            Thread.sleep(1500)
-            anotar("fuera de la app, cerrada: ${cerrada()}")
+            val inicio = System.currentTimeMillis()
+            while (cerrada() != true && System.currentTimeMillis() - inicio < 15000) Thread.sleep(200)
+            anotar("fuera de la app, cerrada: ${cerrada()} a los ${System.currentTimeMillis() - inicio} ms")
+            if (cerrada() != true) fallos += "la carpeta privada siguió abierta fuera de la app"
             ir(Pantalla.Privada)
             // Salir mientras todavía está abriendo tampoco puede dejarla abierta.
             enModelo { it.abrirCofre(); it.cerrarCofre() }
