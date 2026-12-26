@@ -495,15 +495,17 @@ private fun TarjetaCodigo(x: Codigo, modelo: Modelo, otro: () -> Unit) {
         )
         x.aviso?.let { Text(it, color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold) }
         when (x.tipo) {
-            TipoCodigo.Enlace -> Button(
-                onClick = {
+            TipoCodigo.Enlace -> {
+                val ir = {
                     abrir(
                         c, Intent(Intent.ACTION_VIEW, Uri.parse(x.texto)).addCategory(Intent.CATEGORY_BROWSABLE),
                         "No hay un navegador para abrirlo",
                     )
-                },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Abrir enlace") }
+                }
+                // Con una advertencia encima, abrir no debe ser lo que más llama la atención.
+                if (x.aviso == null) Button(onClick = ir, modifier = Modifier.fillMaxWidth()) { Text("Abrir enlace") }
+                else OutlinedButton(onClick = ir, modifier = Modifier.fillMaxWidth()) { Text("Abrir de todos modos") }
+            }
             TipoCodigo.Wifi -> Button(
                 onClick = { abrir(c, Intent(android.provider.Settings.ACTION_WIFI_SETTINGS), "Abre Wi-Fi en Ajustes") },
                 modifier = Modifier.fillMaxWidth(),

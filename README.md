@@ -6,7 +6,10 @@ App personal para liberar espacio en un teléfono Android (11 o superior).
 - Parecidas: agrupa fotos casi iguales y sugiere la de mejor resolución.
 - Editar fotos: mejora automática, filtros, ajustes, recorte, quitar manchas, tapar datos, texto y dibujo. Siempre guarda una copia.
 - Crear: collage, fotos a PDF, recortar videos y sacar una foto de un video.
-- Carpeta privada: fotos cifradas que se abren con huella. Al desinstalar la app se pierden.
+- Carpeta privada: fotos cifradas que se abren con huella. Al desinstalar la app se pierden, salvo que hagas la copia con contraseña.
+- Limpieza guiada, widget y accesos directos.
+- Escáner: códigos QR, mostrando a qué sitio llevan antes de abrirlos, y documentos a PDF.
+- Un día como hoy: fotos de esta fecha en otros años.
 - Borrosas: las detecta y las propone, sin marcarlas.
 - Comparar: dos fotos a la vez con el mismo zoom.
 - Comprimir videos: crea una copia liviana y conserva el original hasta que tú lo quites.
@@ -14,7 +17,7 @@ App personal para liberar espacio en un teléfono Android (11 o superior).
 - Capturas de pantalla y videos, ordenados para limpiar rápido.
 - Revisar deslizando: izquierda borra, derecha conserva.
 - Orden por tamaño, fecha, nombre o duración.
-- Archivos pesados: todos los archivos de más de 100 KB; aquí se borra sin papelera.
+- Archivos pesados: todos los archivos de más de 100 KB. Van a una papelera propia por 30 días.
 - Batería y datos: datos móviles, Wi-Fi, tiempo en pantalla y en segundo plano de cada app (no es el porcentaje de batería).
 - Papelera: restaurar o borrar para siempre.
 
