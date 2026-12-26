@@ -1,5 +1,6 @@
 package com.hossa.limpiafotos
 
+import android.net.wifi.WifiNetworkSuggestion
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -190,7 +191,31 @@ private fun girada(i: ImageProxy): Bitmap {
     return Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true).also { if (it !== b) b.recycle() }
 }
 
-private class Pagina(val archivo: File, val mini: Bitmap)
+/** [original] es la foto sin tocar, para poder volver a enderezarla. */
+internal class Pagina(val original: File, val archivo: File, val mini: Bitmap)
+
+internal fun nuevaPagina(dir: File, original: File, recta: Bitmap): Pagina {
+    dir.mkdirs()
+    val f = File(dir, "${UUID.randomUUID()}.jpg")
+    f.outputStream().use { check(recta.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
+    return Pagina(original, f, nuevaMini(recta))
+}
+
+/** Pasa una foto a página. Si se distingue una hoja la endereza; si no, la deja como está. */
+internal fun paginaDe(c: Context, dir: File, uri: Uri, enderezarla: Boolean): Pagina {
+    dir.mkdirs()
+    val b = Taller.abrir(c, uri, 12_000_000)
+    val original = File(dir, "${UUID.randomUUID()}.jpg")
+    original.outputStream().use { check(b.compress(Bitmap.CompressFormat.JPEG, 92, it)) }
+    val q = if (enderezarla) buscarHoja(b) else null
+    if (q == null) return Pagina(original, original, nuevaMini(b))
+    return nuevaPagina(dir, original, enderezar(b, q))
+}
+
+private fun nuevaMini(b: Bitmap): Bitmap {
+    val k = 300f / max(b.width, b.height)
+    return Bitmap.createScaledBitmap(b, max(1, (b.width * k).toInt()), max(1, (b.height * k).toInt()), true)
+}
 
 // ---------- Pantalla ----------
 
@@ -224,9 +249,8 @@ fun Escaner(modelo: Modelo) {
         if (uri != null) alcance.launch {
             ocupado = "Leyendo la foto…"
             try {
-                val b = withContext(Dispatchers.IO) { Taller.abrir(c, uri, if (documento) 12_000_000 else 3_000_000) }
-                if (documento) tomada = b
-                else withContext(Dispatchers.Default) { leerCodigo(b) }?.let { encontrado(it) }
+                val b = withContext(Dispatchers.IO) { Taller.abrir(c, uri, 3_000_000) }
+                withContext(Dispatchers.Default) { leerCodigo(b) }?.let { encontrado(it) }
                     ?: run { modelo.mensaje = "No encontré un código en esa foto" }
             } catch (e: CancellationException) {
                 throw e
@@ -238,7 +262,33 @@ fun Escaner(modelo: Modelo) {
     }
 
     // Las páginas viven en la caché solo mientras se arma el PDF.
-    DisposableEffect(Unit) { onDispose { File(c.cacheDir, "paginas").deleteRecursively() } }
+    val dir = remember { File(c.cacheDir, "paginas/${UUID.randomUUID()}") }
+    DisposableEffect(Unit) { onDispose { dir.deleteRecursively() } }
+    val elegirVarias = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
+        if (uris.size == 1) alcance.launch {
+            tomada = try {
+                withContext(Dispatchers.IO) { Taller.abrir(c, uris.first(), 12_000_000) }
+            } catch (e: Exception) {
+                modelo.mensaje = "No pude abrir esa foto"
+                null
+            }
+        } else if (uris.isNotEmpty()) alcance.launch {
+            var malas = 0
+            uris.forEachIndexed { i, u ->
+                ocupado = "Foto ${i + 1} de ${uris.size}…"
+                try {
+                    paginas = paginas + withContext(Dispatchers.Default) { paginaDe(c, dir, u, true) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    malas++
+                }
+            }
+            ocupado = null
+            if (malas > 0) modelo.mensaje = "$malas no se pudieron abrir"
+            if (paginas.isNotEmpty()) terminando = true
+        }
+    }
     val volver = { if (paginas.isNotEmpty()) salir = true else modelo.atras() }
     BackHandler { if (terminando) terminando = false else if (tomada != null) tomada = null else volver() }
 
@@ -249,12 +299,10 @@ fun Escaner(modelo: Modelo) {
                 ocupado = "Enderezando…"
                 try {
                     val nueva = withContext(Dispatchers.Default) {
-                        val recta = enderezar(t, q)
-                        val dir = File(c.cacheDir, "paginas").apply { mkdirs() }
-                        val f = File(dir, "${UUID.randomUUID()}.jpg")
-                        f.outputStream().use { recta.compress(Bitmap.CompressFormat.JPEG, 92, it) }
-                        val k = 300f / max(recta.width, recta.height)
-                        Pagina(f, Bitmap.createScaledBitmap(recta, max(1, (recta.width * k).toInt()), max(1, (recta.height * k).toInt()), true))
+                        dir.mkdirs()
+                        val original = File(dir, "${UUID.randomUUID()}.jpg")
+                        original.outputStream().use { t.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                        nuevaPagina(dir, original, enderezar(t, q))
                     }
                     paginas = paginas + nueva
                     tomada = null
@@ -270,7 +318,7 @@ fun Escaner(modelo: Modelo) {
         return
     }
     if (terminando) {
-        Armar(modelo, paginas, { terminando = false }, { paginas = it }) {
+        Armar(modelo, "Escaneo", dir, paginas, true, { terminando = false }, { paginas = it }) {
             paginas = emptyList()
             modelo.atras()
         }
@@ -382,7 +430,8 @@ fun Escaner(modelo: Modelo) {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             BotonIcono(Iconos.galeria, "Usar una foto", {
-                                elegir.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                val solo = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                if (documento) elegirVarias.launch(solo) else elegir.launch(solo)
                             }, lado = 54.dp)
                             if (documento) {
                                 Box(
@@ -483,9 +532,26 @@ private fun Paginas(paginas: List<Pagina>, terminar: () -> Unit) {
     Button(onClick = terminar) { Text("Listo · ${paginas.size}", maxLines = 1) }
 }
 
+/** La pantalla de Android que guarda una red; siempre pregunta. null si el código trae algo que no se puede agregar así. */
+private fun guardarRed(t: String): Intent? = try {
+    val d = Codigos.wifi(t)
+    val red = WifiNetworkSuggestion.Builder().setSsid(d.getValue("S")).setIsHiddenSsid(d["H"].equals("true", true))
+    when (d["T"]?.uppercase()) {
+        "WPA", "WPA2", "WPA/WPA2" -> red.setWpa2Passphrase(d.getValue("P"))
+        "SAE", "WPA3" -> red.setWpa3Passphrase(d.getValue("P"))
+        null, "", "NOPASS" -> red
+        else -> null
+    }?.build()?.let {
+        Intent(android.provider.Settings.ACTION_WIFI_ADD_NETWORKS)
+            .putParcelableArrayListExtra(android.provider.Settings.EXTRA_WIFI_NETWORK_LIST, arrayListOf(it))
+    }
+} catch (e: Exception) {
+    null
+}
+
 /** Primero muestra a dónde lleva; abrir es siempre decisión de la persona. */
 @Composable
-private fun TarjetaCodigo(x: Codigo, modelo: Modelo, otro: () -> Unit) {
+internal fun TarjetaCodigo(x: Codigo, modelo: Modelo, seguir: String = "Leer otro", otro: () -> Unit) {
     val c = LocalContext.current
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color.Black.copy(alpha = .72f))
@@ -528,15 +594,16 @@ private fun TarjetaCodigo(x: Codigo, modelo: Modelo, otro: () -> Unit) {
                 else OutlinedButton(onClick = ir, modifier = Modifier.fillMaxWidth()) { Text("Abrir de todos modos") }
             }
             TipoCodigo.Wifi -> Button(
-                onClick = { abrir(c, Intent(android.provider.Settings.ACTION_WIFI_SETTINGS), "Abre Wi-Fi en Ajustes") },
+                onClick = {
+                    abrir(c, guardarRed(x.texto) ?: Intent(android.provider.Settings.ACTION_WIFI_SETTINGS), "Abre Wi-Fi en Ajustes")
+                },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text("Abrir Wi-Fi") }
+            ) { Text("Conectar a esta red") }
             TipoCodigo.Texto -> Unit
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = {
-                val clave = if (x.tipo == TipoCodigo.Wifi) Regex("(?:^|;)P:((?:\\\\.|[^;])*)").find(x.texto.drop(5))
-                    ?.groupValues?.get(1)?.replace(Regex("\\\\(.)"), "$1") else null
+                val clave = if (x.tipo == TipoCodigo.Wifi) Codigos.wifi(x.texto)["P"] else null
                 c.getSystemService(ClipboardManager::class.java)
                     .setPrimaryClip(ClipData.newPlainText("Código", clave ?: x.texto).apply {
                         // Android la oculta en la vista previa del portapapeles.
@@ -546,14 +613,14 @@ private fun TarjetaCodigo(x: Codigo, modelo: Modelo, otro: () -> Unit) {
                     })
                 modelo.mensaje = if (clave != null) "Clave copiada" else "Copiado"
             }) { Text(if (x.tipo == TipoCodigo.Wifi) "Copiar clave" else "Copiar") }
-            TextButton(onClick = otro) { Text("Leer otro") }
+            TextButton(onClick = otro) { Text(seguir) }
         }
     }
 }
 
 /** Muestra la foto con cuatro esquinas que se pueden mover. */
 @Composable
-private fun Esquinas(b: Bitmap, repetir: () -> Unit, usar: (List<Punto>) -> Unit) {
+private fun Esquinas(b: Bitmap, repetir: () -> Unit, no: String = "Repetir", usar: (List<Punto>) -> Unit) {
     var q by remember(b) { mutableStateOf<List<Punto>?>(null) }
     var hallada by remember(b) { mutableStateOf(true) }
     LaunchedEffect(b) {
@@ -570,7 +637,7 @@ private fun Esquinas(b: Bitmap, repetir: () -> Unit, usar: (List<Punto>) -> Unit
                 Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                OutlinedButton(onClick = repetir) { Text("Repetir") }
+                OutlinedButton(onClick = repetir) { Text(no) }
                 Button(
                     onClick = { puntos?.let(usar) }, enabled = puntos != null && Hoja.sirve(puntos),
                     modifier = Modifier.weight(1f),
@@ -625,18 +692,55 @@ private fun Esquinas(b: Bitmap, repetir: () -> Unit, usar: (List<Punto>) -> Unit
     }
 }
 
+/** El último paso de todo PDF, vengan las páginas de la cámara o de la galería. */
 @Composable
-private fun Armar(
-    modelo: Modelo, paginas: List<Pagina>, volver: () -> Unit, cambiar: (List<Pagina>) -> Unit, listo: () -> Unit,
+internal fun Armar(
+    modelo: Modelo, base: String, dir: File, paginas: List<Pagina>, documento: Boolean,
+    volver: () -> Unit, cambiar: (List<Pagina>) -> Unit, listo: () -> Unit,
 ) {
     val c = LocalContext.current
     val alcance = rememberCoroutineScope()
     var nombre by remember {
-        mutableStateOf("Escaneo ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm"))}")
+        mutableStateOf("$base ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm"))}")
     }
-    var limpio by remember { mutableStateOf(true) }
+    var limpio by remember { mutableStateOf(documento) }
+    var carta by remember { mutableStateOf(true) }
     var haciendo by remember { mutableStateOf(0) }
     var hecho by remember { mutableStateOf<Pair<Uri, Long>?>(null) }
+    var torcida by remember { mutableStateOf<Pagina?>(null) }
+    var abierta by remember { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(torcida) {
+        abierta = null
+        torcida?.let { p ->
+            try {
+                abierta = withContext(Dispatchers.IO) { Taller.abrir(c, Uri.fromFile(p.original), 12_000_000) }
+            } catch (e: Exception) {
+                modelo.mensaje = "No pude abrir esa página"
+                torcida = null
+            }
+        }
+    }
+    val foto = abierta
+    val cual = torcida
+    if (cual != null && foto != null) {
+        BackHandler { torcida = null }
+        Esquinas(foto, { torcida = null }, "Cancelar") { q ->
+            alcance.launch {
+                try {
+                    val nueva = withContext(Dispatchers.Default) { nuevaPagina(dir, cual.original, enderezar(foto, q)) }
+                    cambiar(paginas.map { if (it === cual) nueva else it })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    modelo.mensaje = "No pude enderezar la hoja"
+                }
+                torcida = null
+            }
+        }
+        return
+    }
+    fun mover(i: Int, a: Int) = cambiar(paginas.toMutableList().also { it.add(a, it.removeAt(i)) })
+
     Box {
         Marco(
             "Tu documento", volver,
@@ -648,7 +752,7 @@ private fun Armar(
                             try {
                                 hecho = crearPdf(
                                     c, paginas.map { p -> { Taller.abrir(c, Uri.fromFile(p.archivo), 4_000_000) } },
-                                    nombre, limpio, true,
+                                    nombre, limpio, carta,
                                 ) { haciendo = it }
                             } catch (e: CancellationException) {
                                 throw e
@@ -659,39 +763,55 @@ private fun Armar(
                         }
                     },
                     enabled = paginas.isNotEmpty() && haciendo == 0,
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
-                ) { Text("Crear PDF") }
+                    modifier = Modifier.fillMaxWidth().veloAbajo().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 16.dp),
+                ) { Text("Crear PDF · ${paginas.size} " + if (paginas.size == 1) "página" else "páginas") }
             },
         ) { relleno ->
             LazyColumn(
-                Modifier.fillMaxSize().padding(relleno), contentPadding = PaddingValues(16.dp),
+                Modifier.fillMaxSize().padding(relleno.soloArriba()), contentPadding = relleno.alFondo(16.dp, 8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item {
                     OutlinedTextField(nombre, { nombre = it }, Modifier.fillMaxWidth(), label = { Text("Nombre") }, singleLine = true)
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(limpio, { limpio = true }, { Text("Blanco y negro") })
-                        FilterChip(!limpio, { limpio = false }, { Text("A color") })
+                        FilterChip(limpio, { limpio = true }, { Text("Documento") })
+                        FilterChip(!limpio, { limpio = false }, { Text("Fotos a color") })
                     }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(carta, { carta = true }, { Text("Hoja carta") })
+                        FilterChip(!carta, { carta = false }, { Text("Sin márgenes") })
+                    }
+                    Apagado(
+                        if (limpio) "Quita sombras y deja el papel blanco y la letra negra, como un escáner."
+                        else "Las fotos quedan como están.",
+                    )
                 }
                 itemsIndexed(paginas, key = { _, p -> p.archivo.name }) { i, p ->
                     Row(
-                        Modifier.fillMaxWidth().cristal(RoundedCornerShape(16.dp)).padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        Modifier.fillMaxWidth().cristal(RoundedCornerShape(18.dp)).padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Image(
                             p.mini.asImageBitmap(), null,
-                            Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop,
+                            Modifier.size(84.dp).clip(RoundedCornerShape(12.dp)), contentScale = ContentScale.Crop,
                         )
-                        Text("Página ${i + 1}", Modifier.weight(1f).padding(start = 12.dp), fontWeight = FontWeight.SemiBold)
-                        BotonIcono(Iconos.basura, "Quitar página", { cambiar(paginas - p) }, lado = 40.dp)
+                        Column {
+                            Text("Página ${i + 1}", fontWeight = FontWeight.SemiBold)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                BotonIcono(Iconos.subir, "Subir página ${i + 1}", { mover(i, i - 1) }, enabled = i > 0, lado = 40.dp)
+                                BotonIcono(Iconos.bajar, "Bajar página ${i + 1}", { mover(i, i + 1) }, enabled = i < paginas.lastIndex, lado = 40.dp)
+                                BotonIcono(Iconos.recortar, "Enderezar página ${i + 1}", { torcida = p }, lado = 40.dp)
+                                BotonIcono(Iconos.basura, "Quitar página ${i + 1}", { cambiar(paginas - p) }, lado = 40.dp)
+                            }
+                        }
                     }
                 }
-                item { TextButton(onClick = volver) { Text("Agregar otra página") } }
+                item { TextButton(onClick = volver) { Text(if (documento) "Agregar otra página" else "Elegir otras fotos") } }
             }
         }
         if (haciendo > 0) Trabajando("Página $haciendo de ${paginas.size}…")
+        else if (cual != null) Trabajando("Abriendo…")
     }
     hecho?.let { (uri, tam) ->
         Guardado(

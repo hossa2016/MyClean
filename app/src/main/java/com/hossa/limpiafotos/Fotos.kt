@@ -263,7 +263,7 @@ object Miniaturas {
     suspend fun grande(resolver: ContentResolver, m: Medio): ImageBitmap? = withContext(hilos) {
         try {
             if (m.esVideo) {
-                resolver.loadThumbnail(m.uri, Size(1440, 1440), null).asImageBitmap()
+                miniatura(resolver, m, 1440).asImageBitmap()
             } else {
                 ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, m.uri)) { d, info, _ ->
                     val mayor = max(info.size.width, info.size.height)
@@ -283,6 +283,16 @@ object Miniaturas {
         (Runtime.getRuntime().maxMemory() / 1024 / 5).toInt(),
     ) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024 + 1
+    }
+
+    /** Lo recibido de otra app todavía no está en la galería, así que su miniatura se hace aquí. */
+    fun miniatura(resolver: ContentResolver, m: Medio, lado: Int): Bitmap = when {
+        m.uri.scheme != "file" -> resolver.loadThumbnail(m.uri, Size(lado, lado), null)
+        m.esVideo -> ThumbnailUtils.createVideoThumbnail(File(m.uri.path!!), Size(lado, lado), null)
+        else -> ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(m.uri.path!!))) { d, info, _ ->
+            val mayor = max(info.size.width, info.size.height)
+            if (mayor > lado) d.setTargetSampleSize((mayor + lado - 1) / lado)
+        }
     }
 
     suspend fun deArchivo(a: Archivo): ImageBitmap? {
@@ -310,7 +320,7 @@ object Miniaturas {
     suspend fun cargar(resolver: ContentResolver, m: Medio, lado: Int): ImageBitmap? =
         withContext(hilos) {
             try {
-                val bmp = resolver.loadThumbnail(m.uri, Size(lado, lado), null)
+                val bmp = miniatura(resolver, m, lado)
                 cache.put("${m.id}:${m.modificado}:$lado", bmp)
                 bmp.asImageBitmap()
             } catch (e: CancellationException) {

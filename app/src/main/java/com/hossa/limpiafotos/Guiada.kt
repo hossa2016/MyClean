@@ -51,18 +51,20 @@ private enum class Paso(val titulo: String, val ayuda: String) {
     Copias("Copias exactas", "Son archivos idénticos. Ya marqué los que sobran; la de la estrella se queda."),
     Capturas("Capturas viejas", "Tienen más de 30 días. Quítale la marca a las que quieras guardar."),
     Borrosas("Fotos borrosas", "Marca solo las que no quieras. Mantén presionada una para verla grande."),
+    Videos("Videos grandes", "Marca los que ya no quieras, o hazlos más livianos sin borrarlos."),
     WhatsApp("WhatsApp", "Suele ser lo que más espacio ocupa sin que uno se dé cuenta."),
     Papelera("Vaciar la papelera", "Este es el paso que de verdad libera el espacio."),
 }
 
 /** Lleva de la mano por lo que conviene limpiar, saltándose lo que no tiene nada. */
 @Composable
-fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio) -> Unit) {
+fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio, List<Medio>) -> Unit) {
     val c = LocalContext.current
     val hace30 = remember { System.currentTimeMillis() - 30L * 86_400_000 }
     val capturas = remember(modelo.medios) {
         modelo.medios.filter { it.esCaptura && it.momento < hace30 }.sortedBy { it.momento }
     }
+    val videos = remember(modelo.medios) { modelo.resumen.videos.filter { it.peso > 50_000_000 } }
     val enWhatsApp = modelo.pasoGuia == Paso.WhatsApp.ordinal
     // Medirlo recorre muchas carpetas: solo cuando de verdad toca.
     val whatsapp by produceState<Long?>(null, enWhatsApp) {
@@ -75,6 +77,7 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
         Paso.Copias -> modelo.duplicadas.isNotEmpty()
         Paso.Capturas -> capturas.isNotEmpty()
         Paso.Borrosas -> modelo.borrosas.isNotEmpty()
+        Paso.Videos -> videos.isNotEmpty()
         Paso.WhatsApp -> whatsapp != 0L
         Paso.Papelera -> tirado > 0
     }
@@ -96,6 +99,8 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
     LaunchedEffect(paso) {
         visto = paso
         if (paso == Paso.Capturas && modelo.pantalla == Pantalla.Guiada) modelo.marcarCapturasViejas(capturas)
+        // Que no quede marcado algo que aquí no se ve.
+        if (paso == Paso.Videos && modelo.pantalla == Pantalla.Guiada) modelo.dejarMarcadas(Pantalla.Videos, videos)
     }
     val seguir = { modelo.pasoGuia += 1 }
     val salir = {
@@ -115,6 +120,7 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
                     Paso.Copias -> Pantalla.Duplicadas
                     Paso.Capturas -> Pantalla.Capturas
                     Paso.Borrosas -> Pantalla.Borrosas
+                    Paso.Videos -> Pantalla.Videos
                     else -> null
                 }
                 if (p != null) {
@@ -125,6 +131,11 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
                             elegidos(elegidas.size, elegidas.total()), Modifier.fillMaxWidth(),
                             fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
                         )
+                        if (paso == Paso.Videos && modelo.compresor.actual == null) OutlinedButton(onClick = {
+                            modelo.comprimir(elegidas, Calidad.Alta)
+                            modelo.desmarcarTodas(p)
+                            modelo.visitar(Pantalla.Comprimir, Pantalla.Guiada)
+                        }, modifier = Modifier.fillMaxWidth()) { Text("Hacerlos más livianos") }
                         BotonBorrar(
                             "A la papelera", { ejecutar(p, Accion.Papelera) }, Modifier.fillMaxWidth(), !modelo.preparando,
                         )
@@ -158,7 +169,11 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
                     ) { Icon(Iconos.listo, null, Modifier.size(54.dp), tint = MaterialTheme.colorScheme.background) }
                     Spacer(Modifier.height(20.dp))
                     Text("Todo revisado", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Apagado("Te quedan ${peso(modelo.espacioLibre)} libres")
+                    if (modelo.liberadoGuia > 0) Text(
+                        "Liberaste ${peso(modelo.liberadoGuia)}", style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+                    )
+                    Apagado("Tienes ${peso(modelo.espacioLibre)} libres")
                 }
                 return@Column
             }
@@ -172,6 +187,7 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
                 }
                 Paso.Capturas -> Rejilla(capturas, modelo, Pantalla.Capturas, emptySet(), ampliar)
                 Paso.Borrosas -> Rejilla(modelo.borrosas, modelo, Pantalla.Borrosas, emptySet(), ampliar)
+                Paso.Videos -> Rejilla(videos, modelo, Pantalla.Videos, emptySet(), ampliar)
                 Paso.WhatsApp -> {
                     val w = whatsapp
                     Column(Modifier.fillMaxWidth().cristal().padding(20.dp)) {
@@ -197,7 +213,7 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
 }
 
 @Composable
-private fun Rejilla(lista: List<Medio>, modelo: Modelo, p: Pantalla, mejores: Set<Long>, ampliar: (Medio) -> Unit) {
+private fun Rejilla(lista: List<Medio>, modelo: Modelo, p: Pantalla, mejores: Set<Long>, ampliar: (Medio, List<Medio>) -> Unit) {
     val ids = modelo.marcadasEn(p)
     LazyVerticalGrid(
         GridCells.Adaptive(110.dp),
@@ -206,7 +222,7 @@ private fun Rejilla(lista: List<Medio>, modelo: Modelo, p: Pantalla, mejores: Se
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         items(lista, key = { it.id }) { m ->
-            Celda(m, m.id in ids, m.id in mejores, Modifier.aspectRatio(1f), { ampliar(m) }) { modelo.alternar(p, m) }
+            Celda(m, m.id in ids, m.id in mejores, Modifier.aspectRatio(1f), { ampliar(m, lista) }) { modelo.alternar(p, m) }
         }
     }
 }
@@ -258,7 +274,7 @@ fun recuerdos(medios: List<Medio>, hoy: LocalDate, zona: ZoneId): List<Pair<Int,
 fun haceAnos(ano: Int, hoy: LocalDate) = (hoy.year - ano).let { if (it == 1) "Hace 1 año" else "Hace $it años" }
 
 @Composable
-fun Recuerdos(modelo: Modelo, ampliar: (Medio) -> Unit) {
+fun Recuerdos(modelo: Modelo, ampliar: (Medio, List<Medio>) -> Unit) {
     val hoy = remember { LocalDate.now() }
     val grupos = remember(modelo.medios) { recuerdos(modelo.medios, hoy, ZoneId.systemDefault()) }
     Marco("Un día como hoy", modelo::atras) { relleno ->
@@ -279,7 +295,7 @@ fun Recuerdos(modelo: Modelo, ampliar: (Medio) -> Unit) {
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         items(lista, key = { it.id }) { m ->
-                            Celda(m, false, false, Modifier.size(220.dp), { ampliar(m) }) { ampliar(m) }
+                            Celda(m, false, false, Modifier.size(220.dp), { ampliar(m, lista) }) { ampliar(m, lista) }
                         }
                     }
                 }

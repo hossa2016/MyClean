@@ -261,7 +261,17 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { hecho = null },
             title = { Text("Video recortado") },
-            text = { Text("La copia está junto al original en tu galería.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (m.id > 0) "La copia está junto al original en tu galería." else "La copia está en tu galería.")
+                    if (m.id > 0) TextButton(onClick = {
+                        modelo.dejarMarcadas(Pantalla.Videos, emptyList())
+                        modelo.alternar(Pantalla.Videos, m)
+                        modelo.pantalla = Pantalla.Videos
+                        cerrar()
+                    }, colors = textoRojo()) { Text("Quitar el original") }
+                }
+            },
             confirmButton = { TextButton(onClick = { compartir(c, uri, "video/mp4") }) { Text("Compartir") } },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

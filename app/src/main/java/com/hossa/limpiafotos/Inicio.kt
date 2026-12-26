@@ -1,5 +1,12 @@
 package com.hossa.limpiafotos
 
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.Lifecycle
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import android.provider.Settings
+import android.net.Uri
+import android.content.Intent
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -234,6 +241,7 @@ private fun LazyListScope.limpiar(modelo: Modelo, parcial: Boolean, pedirAcceso:
             Fila(Iconos.chat, Tonos.fotos, "WhatsApp", "Fotos, videos, audios y stickers", ir(Pantalla.WhatsApp))
             Fila(Iconos.comprimir, Tonos.videos, "Comprimir videos", "Pesan menos sin borrarlos", ir(Pantalla.Comprimir))
             Fila(Iconos.carpeta, Tonos.apps, "Archivos pesados", "Del más pesado al más liviano", ir(Pantalla.Archivos))
+            Fila(Iconos.copiar, Tonos.videos, "Documentos repetidos", "PDF y archivos bajados varias veces", ir(Pantalla.Repetidos))
             Fila(
                 Iconos.apps, Tonos.fotos, "Apps sin usar", "Las que no abres hace 30 días", ir(Pantalla.SinUsar),
                 ultima = modelo.papelera.size + modelo.archivosTirados.size > 0,
@@ -316,7 +324,34 @@ private fun LazyListScope.telefono(modelo: Modelo) {
             Fila(
                 Iconos.comparar, Tonos.fotos, "Analizar de nuevo",
                 if (modelo.avance != null) "Analizando…" else "Vuelve a buscar copias y parecidas",
-                { if (modelo.avance == null) modelo.analizar() }, ultima = true,
+                { if (modelo.avance == null) modelo.analizar() },
+            )
+            if (Build.VERSION.SDK_INT >= 31) {
+                val c = LocalContext.current
+                var sin by remember { mutableStateOf(sinPreguntas(c)) }
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { sin = sinPreguntas(c) }
+                Fila(
+                    Iconos.listo, Tonos.videos, "Menos preguntas",
+                    if (sin) "Activado: Android ya no pregunta al mandar a la papelera"
+                    else "Que Android no pregunte cada vez que limpias",
+                    {
+                        abrir(
+                            c, Intent(Settings.ACTION_REQUEST_MANAGE_MEDIA, Uri.fromParts("package", c.packageName, null)),
+                            "Búscalo en Ajustes como «Administración de contenido multimedia»",
+                        )
+                    },
+                )
+            }
+            val c = LocalContext.current
+            Fila(
+                Iconos.bajar, Tonos.apps, "Buscar versión nueva", "Abre la página de descarga en tu navegador",
+                {
+                    abrir(
+                        c, Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/hossa2016/MyClean/releases/tag/ultima")),
+                        "No hay un navegador para abrirla",
+                    )
+                },
+                ultima = true,
             )
         }
     }
@@ -371,7 +406,7 @@ private fun Raya() = HorizontalDivider(
 )
 
 @Composable
-private fun Fila(
+fun Fila(
     icono: ImageVector, tono: Color, titulo: String, texto: String, abrir: () -> Unit, ultima: Boolean = false,
 ) {
     Row(

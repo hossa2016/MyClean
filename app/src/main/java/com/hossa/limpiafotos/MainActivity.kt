@@ -1,5 +1,6 @@
 package com.hossa.limpiafotos
 
+import androidx.core.content.IntentCompat
 import androidx.activity.SystemBarStyle
 import android.graphics.Color
 import android.Manifest
@@ -46,6 +47,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         if (savedInstanceState == null) {
+            Recibidos.limpiar(this)
             abrirPantalla(intent)
             // Restos de un escaneo o un video que Android cortó a la mitad.
             java.io.File(cacheDir, "paginas").deleteRecursively()
@@ -60,7 +62,7 @@ class MainActivity : ComponentActivity() {
                         modelo = modelo,
                         parcial = acceso == Acceso.Parcial,
                         pedirAcceso = ::pedir,
-                        ejecutar = { p, accion -> modelo.preparar(p, accion, ::lanzar) },
+                        pedir = { p, accion -> modelo.preparar(p, accion, ::lanzar) },
                         esconder = { modelo.esconder(it, ::lanzar) },
                     )
                 }
@@ -75,6 +77,17 @@ class MainActivity : ComponentActivity() {
 
     /** Permite abrir una sección directamente, sin pasar por el inicio. */
     private fun abrirPantalla(intent: Intent) {
+        if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
+            // Volver a la app desde las recientes trae el mismo pedido de antes: ya se atendió.
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+            val uris = if (intent.action == Intent.ACTION_SEND) {
+                listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            } else {
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            }
+            modelo.recibir(uris)
+            return
+        }
         val nombre = intent.getStringExtra("pantalla") ?: return
         Pantalla.entries.firstOrNull { it.name == nombre }?.let { modelo.pantalla = it }
     }

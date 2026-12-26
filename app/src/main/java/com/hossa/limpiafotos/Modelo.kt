@@ -23,7 +23,7 @@ import kotlinx.coroutines.withContext
 
 enum class Pantalla {
     Inicio, Duplicadas, Parecidas, Borrosas, Capturas, Videos, Deslizar, Comprimir,
-    Papelera, Editar, Collage, Pdf, Cortar, Privada, Guiada, Escaner, Recuerdos, Archivos, WhatsApp, Mapa, SinUsar, Bateria,
+    Papelera, Editar, Collage, Pdf, Cortar, Privada, Guiada, Escaner, Recuerdos, Archivos, WhatsApp, Mapa, SinUsar, Bateria, Recibido, Repetidos,
 }
 
 /** Las tres partes del inicio. */
@@ -48,6 +48,23 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     var seccion by mutableStateOf(Seccion.Limpiar)
     var editando by mutableStateOf<Medio?>(null)
     var cortandoVideo by mutableStateOf<Medio?>(null)
+
+    /** Lo que mandó otra app con «Compartir»; null = todavía abriéndolo. */
+    var recibidos by mutableStateOf<List<Medio>?>(null)
+        private set
+    var paraPdf: List<Medio> = emptyList()
+    var paraCollage: List<Medio> = emptyList()
+
+    fun recibir(uris: List<android.net.Uri>) {
+        recibidos = null
+        editando = null
+        cortandoVideo = null
+        pantalla = Pantalla.Recibido
+        viewModelScope.launch {
+            if (!cargado) refrescar()
+            recibidos = withContext(Dispatchers.IO) { Recibidos.abrir(getApplication(), uris, medios) }
+        }
+    }
 
     // Carpeta privada: null = cerrada
     val cofre by lazy { Cofre(app) }
@@ -474,7 +491,12 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     var pasoGuia by mutableStateOf(0)
     private var capturasMarcadas = false
 
+    /** Lo liberado desde que empezó este recorrido. */
+    var liberadoGuia by mutableStateOf(0L)
+        private set
+
     fun empezarGuia() {
+        liberadoGuia = 0
         pasoGuia = 0
         capturasMarcadas = false
     }
@@ -542,6 +564,11 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     }
 
     fun marcarTodas(p: Pantalla, lista: List<Medio>) = marcar(p, lista.mapTo(HashSet()) { it.id })
+
+    fun dejarMarcadas(p: Pantalla, visibles: List<Medio>) {
+        val ids = visibles.mapTo(HashSet()) { it.id }
+        marcar(p, marcadasEn(p).filterTo(HashSet()) { it in ids })
+    }
 
     fun desmarcarTodas(p: Pantalla) {
         if (p == Pantalla.Duplicadas) respetar(guardar + marcadasEn(p))
@@ -678,6 +705,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                     else ". Ojo: quedan $it copias o versiones editadas en la galería"
                 }
             }
+            if (t.accion == Accion.Esconder && pantalla == Pantalla.Recibido) atras()
             siguiente(lanzar)
             if (enCurso == null) {
                 celebrarTandas()
@@ -704,6 +732,12 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     private var sesionCofre = 0
     private var otrasCopias = 0
 
+    /** Lo que entró en la última copia de seguridad. */
+    var conCopia by mutableStateOf<Set<String>>(ajustes.getStringSet("copia_claves", null).orEmpty().toSet())
+        private set
+    var fechaCopia by mutableStateOf(ajustes.getLong("copia_fecha", 0))
+        private set
+
     fun abrirCofre() = enCofre("Abriendo…") {
         val sesion = sesionCofre
         falloCofre = null
@@ -720,6 +754,9 @@ class Modelo(app: Application) : AndroidViewModel(app) {
 
     fun copiarCofre(contrasena: String) = enCofre("Creando la copia…") {
         val n = withContext(Dispatchers.IO) { cofre.exportar(contrasena) { trabajoCofre = it } }
+        withContext(Dispatchers.IO) { conCopia = cofre.lista().mapTo(HashSet()) { it.clave } }
+        fechaCopia = System.currentTimeMillis()
+        ajustes.edit().putStringSet("copia_claves", conCopia).putLong("copia_fecha", fechaCopia).apply()
         mensaje = "Copia de $n lista y comprobada, en Descargas, carpeta Iris"
     }
 
@@ -781,10 +818,16 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         actualizarCofre()
         otrasCopias = versionesDe(buenas).size
         if (error != null) mensaje = "${lista.size - buenas.size} no se pudieron guardar: $error"
-        if (buenas.isNotEmpty() && enCurso == null) {
+        val (nuestras, ajenas) = buenas.partition { it.id > 0 }
+        if (ajenas.isNotEmpty()) {
+            mensaje = "Quedó en la carpeta privada. El original sigue en la app desde donde lo compartiste"
+            recibidos = recibidos?.minus(ajenas.toSet())
+            if (recibidos?.isEmpty() == true && pantalla == Pantalla.Recibido) atras()
+        }
+        if (nuestras.isNotEmpty() && enCurso == null) {
             tandas.clear()
             borradoEnTandas = 0
-            buenas.chunked(500).forEach { tandas.add(Tanda(Accion.Esconder, it)) }
+            nuestras.chunked(500).forEach { tandas.add(Tanda(Accion.Esconder, it)) }
             siguiente(lanzar)
         }
     }
@@ -822,6 +865,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
 
     fun anotarLiberado(bytes: Long) {
         if (bytes <= 0) return
+        liberadoGuia += bytes
         val mes = java.time.YearMonth.now().toString()
         historialMeses = historialMeses + (mes to (historialMeses[mes] ?: 0L) + bytes)
         ajustes.edit()

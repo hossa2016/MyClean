@@ -30,7 +30,7 @@ def ir(p):
     sh('shell', 'am', 'start', '-n', f'{PK}/.MainActivity', '--activity-single-top', '--es', 'pantalla', p); time.sleep(3)
 def foto(n): open(f'salida/{n}.png', 'wb').write(sh('exec-out', 'screencap', '-p'))
 ir('Inicio'); time.sleep(12); foto('F1_inicio')
-for p in ['Guiada', 'Bateria', 'SinUsar', 'WhatsApp', 'Mapa', 'Recuerdos', 'Collage', 'Editar', 'Escaner']:
+for p in ['Guiada', 'Bateria', 'SinUsar', 'WhatsApp', 'Mapa', 'Recuerdos', 'Repetidos', 'Collage', 'Editar', 'Escaner']:
     ir(p); time.sleep(2); vivo = sh('shell', 'pidof', PK).strip(); print(p, 'vivo' if vivo else 'SE CERRÓ'); foto('F2_' + p)
 from PIL import Image
 import io

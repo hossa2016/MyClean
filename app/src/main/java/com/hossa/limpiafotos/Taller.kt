@@ -336,6 +336,6 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
 
 /** Android borra la ubicación de lo que entrega, salvo que se pida el original con este permiso. */
 fun conUbicacion(c: Context, uri: Uri): Uri =
-    if (c.checkSelfPermission(android.Manifest.permission.ACCESS_MEDIA_LOCATION) ==
+    if (uri.authority == "media" && c.checkSelfPermission(android.Manifest.permission.ACCESS_MEDIA_LOCATION) ==
         android.content.pm.PackageManager.PERMISSION_GRANTED
     ) MediaStore.setRequireOriginal(uri) else uri

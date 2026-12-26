@@ -151,12 +151,12 @@ class Cofre(private val c: Context) {
             check(antes.digest().contentEquals(despues.digest())) { "La copia de ${m.nombre} no quedó igual" }
 
             val mini = ByteArrayOutputStream()
-            val chica = if (m.esVideo) c.contentResolver.loadThumbnail(m.uri, android.util.Size(400, 400), null)
+            val chica = if (m.esVideo) Miniaturas.miniatura(c.contentResolver, m, 400)
             else Taller.abrir(c, m.uri, 120_000)
             chica.compress(Bitmap.CompressFormat.JPEG, 80, mini)
             cifrar(mini.toByteArray(), archivo(clave, "mini"))
             val datos = JSONObject().put("nombre", m.nombre).put("carpeta", m.carpeta).put("momento", m.momento)
-                .put("tipo", c.contentResolver.getType(m.uri) ?: "image/jpeg")
+                .put("tipo", c.contentResolver.getType(m.uri) ?: if (m.esVideo) "video/mp4" else "image/jpeg")
             // Los datos van de últimos: su presencia significa que todo lo demás está completo.
             cifrar(datos.toString().toByteArray(), archivo(clave, "datos"))
         } catch (e: Throwable) {

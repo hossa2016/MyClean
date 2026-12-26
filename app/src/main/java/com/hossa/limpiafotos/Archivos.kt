@@ -111,7 +111,7 @@ internal fun verArchivo(c: Context, ruta: String, nombre: String) {
     )
 }
 
-enum class Fuente(val titulo: String) { Telefono("Archivos pesados"), WhatsApp("WhatsApp") }
+enum class Fuente(val titulo: String) { Telefono("Archivos pesados"), WhatsApp("WhatsApp"), Repetidos("Repetidos") }
 
 @Composable
 internal fun PedirAccesoTotal(relleno: PaddingValues) {
@@ -156,6 +156,7 @@ fun Archivos(
         } else if (acceso) {
             val r = withContext(Dispatchers.IO) { 
                 if (fuente == Fuente.WhatsApp) BuscaArchivos.deWhatsApp(raices(c)) { isActive }
+                else if (fuente == Fuente.Repetidos) BuscaArchivos.repetidos(raices(c)) { isActive }
                 else BuscaArchivos.buscar(raices(c)) { isActive }
             }
             todos = r
@@ -164,8 +165,13 @@ fun Archivos(
         }
     }
 
-    val lista = remember(todos, tipo, criterio) {
-        val base = todos.orEmpty().filter { tipo == null || it.grupo == tipo }
+    var enviados by remember { mutableStateOf(false) }
+    var viejos by remember { mutableStateOf(false) }
+    val lista = remember(todos, tipo, criterio, enviados, viejos) {
+        val hace6 = System.currentTimeMillis() - 182L * 86_400_000
+        val base = todos.orEmpty().filter {
+            (tipo == null || it.grupo == tipo) && (!enviados || it.enviado) && (!viejos || it.fecha < hace6)
+        }
         when (criterio) {
             Criterio.Livianas -> base.sortedBy { it.peso }
             Criterio.Recientes -> base.sortedByDescending { it.fecha }
@@ -178,8 +184,11 @@ fun Archivos(
 
     fun tirarElegidos() {
         borrando = true
-        val lote = elegidos
         alcance.launch {
+            // Un repetido solo se quita si la otra copia sigue en su lugar en este momento.
+            val lote = withContext(Dispatchers.IO) {
+                elegidos.filter { a -> a.igualA == null || File(a.igualA).let { it.isFile && it.length() == a.peso } }
+            }
             val fallaron = tirar(lote)
             borrando = false
             if (fallaron > 0) Toast.makeText(c, "$fallaron no se pudieron mover", Toast.LENGTH_LONG).show()
@@ -195,7 +204,7 @@ fun Archivos(
         acciones = {
             if (marcados.isNotEmpty()) {
                 TextButton(onClick = { marcados = emptySet() }) { Text("Ninguno") }
-            } else if (tipo != null && lista.isNotEmpty()) {
+            } else if ((tipo != null || enviados || viejos || fuente == Fuente.Repetidos) && lista.isNotEmpty()) {
                 TextButton(onClick = { marcados = lista.mapTo(HashSet()) { it.ruta } }) { Text("Todos") }
             }
         },
@@ -226,9 +235,23 @@ fun Archivos(
                         FilterChip(tipo == g, { tipo = g }, { Text("$g · ${peso(b)}") })
                     }
                 }
+                if (fuente == Fuente.WhatsApp) Row(
+                    Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(enviados, { enviados = !enviados }, { Text("Enviados") })
+                    FilterChip(viejos, { viejos = !viejos }, { Text("Más de 6 meses") })
+                }
+                if (enviados) Apagado(
+                    "Lo que enviaste suele seguir en tu galería, pero no siempre: mira antes de quitar.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+                if (fuente == Fuente.Repetidos) Apagado(
+                    "Aquí salen solo las copias que sobran. Una igual se queda en su carpeta.",
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
                 Ordenar(criterio, Criterio.basicos + Criterio.Nombre, ordenarPor)
                 Text(
-                    if (todos == null) "Buscando archivos…"
+                    if (todos == null) if (fuente == Fuente.Repetidos) "Comparando archivos…" else "Buscando archivos…"
                     else "${lista.size} archivos · ${Formatter.formatShortFileSize(c, lista.sumOf { it.peso })}",
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -357,7 +380,7 @@ private fun FilaArchivo(a: Archivo, marcado: Boolean, ver: (() -> Unit)?, altern
         Column(Modifier.weight(1f)) {
             Text(a.nombre, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                a.carpeta.ifEmpty { "Carpeta principal" },
+                a.igualA?.let { "Igual a ${File(it).parentFile?.name}/${File(it).name}" } ?: a.carpeta.ifEmpty { "Carpeta principal" },
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,

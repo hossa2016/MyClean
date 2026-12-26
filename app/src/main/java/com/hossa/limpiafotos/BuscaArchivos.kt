@@ -30,7 +30,11 @@ data class Archivo(
     val tipo: Tipo,
     /** Etiqueta para filtrar: el tipo, o la sección de WhatsApp. */
     val grupo: String = tipo.texto,
+    /** Ruta de otro archivo idéntico que se queda. */
+    val igualA: String? = null,
 ) {
+    val enviado: Boolean get() = "/Sent/" in ruta
+
     val esCopiaDeWhatsApp: Boolean
         get() = nombre.contains(".crypt", ignoreCase = true) || nombre.startsWith("msgstore")
 }
@@ -49,6 +53,43 @@ object BuscaArchivos {
             ).map { File(r, it) }
         }.filter { it.isDirectory }
         return buscar(carpetas, 1, seguir).map { it.copy(grupo = Espacio.categoriaWhatsApp(it.ruta)) }
+    }
+
+    private val sirven = setOf(Tipo.Documentos, Tipo.Audio, Tipo.Apk, Tipo.Comprimidos)
+
+    /**
+     * Documentos, audios e instaladores que son el mismo archivo, byte por byte. Devuelve solo los que
+     * sobran; de cada grupo se queda el que no es de WhatsApp y, entre esos, el más antiguo.
+     */
+    fun repetidos(raices: List<File>, seguir: () -> Boolean = { true }): List<Archivo> {
+        val salida = mutableListOf<Archivo>()
+        val porPeso = buscar(raices, 1000, seguir).filter { it.tipo in sirven && !it.esCopiaDeWhatsApp }
+            .groupBy { it.peso }.values.filter { it.size > 1 }
+        for (g in porPeso) {
+            if (!seguir()) return emptyList()
+            g.groupBy { resumen(File(it.ruta), seguir) }.forEach { (r, iguales) ->
+                if (r == null || iguales.size < 2) return@forEach
+                val orden = iguales.sortedWith(compareBy({ "/com.whatsapp" in it.ruta || "/WhatsApp" in it.ruta }, { it.fecha }, { it.ruta }))
+                salida += orden.drop(1).map { it.copy(igualA = orden.first().ruta) }
+            }
+        }
+        return salida.sortedByDescending { it.peso }
+    }
+
+    private fun resumen(f: File, seguir: () -> Boolean): String? = try {
+        val d = java.security.MessageDigest.getInstance("SHA-256")
+        val b = ByteArray(1 shl 18)
+        f.inputStream().use { e ->
+            while (true) {
+                if (!seguir()) return null
+                val n = e.read(b)
+                if (n < 0) break
+                d.update(b, 0, n)
+            }
+        }
+        d.digest().joinToString("") { "%02x".format(it) }
+    } catch (e: Exception) {
+        null
     }
 
     /** Recorre las carpetas; Android nunca deja entrar a los datos privados de otras apps. */

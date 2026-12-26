@@ -1,5 +1,13 @@
 package com.hossa.limpiafotos
 
+import android.provider.MediaStore
+import android.content.ContentUris
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import android.text.format.Formatter
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -16,7 +24,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,9 +104,24 @@ fun FotoConZoom(m: Medio, zoom: Zoom, modifier: Modifier) {
     val resolver = LocalContext.current.contentResolver
     Box(
         modifier.clipToBounds().pointerInput(zoom) {
-            detectTransformGestures { _, pan, z, _ ->
-                zoom.mover(pan, z, size.width.toFloat(), size.height.toFloat())
+            // Con un dedo y sin acercar, el gesto queda libre para pasar a la siguiente foto.
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false)
+                do {
+                    val e = awaitPointerEvent()
+                    if (e.changes.count { it.pressed } > 1 || zoom.escala > 1f) {
+                        zoom.mover(e.calculatePan(), e.calculateZoom(), size.width.toFloat(), size.height.toFloat())
+                        e.changes.forEach { if (it.positionChanged()) it.consume() }
+                    }
+                } while (e.changes.any { it.pressed })
             }
+        }.pointerInput(zoom) {
+            detectTapGestures(onDoubleTap = {
+                if (zoom.escala > 1f) {
+                    zoom.escala = 1f
+                    zoom.corrida = Offset.Zero
+                } else zoom.escala = 3f
+            })
         },
     ) {
         val capa = Modifier.fillMaxSize().graphicsLayer {
@@ -376,7 +398,7 @@ fun Comprimir(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
             .sortedByDescending { it.peso - k.estimar(it, calidad) }
     }
     val marcados = lista.filter { it.id in elegidos }
-    val volver = { modelo.pantalla = Pantalla.Inicio }
+    val volver = modelo::atras
 
     Marco(
         "Comprimir videos",
@@ -453,6 +475,7 @@ private fun Resultados(
 ) {
     val buenos = hechos.filter { it.error == null }
     val pendientes = modelo.marcadasEn(Pantalla.Comprimir)
+    val c = LocalContext.current
     LazyColumn(
         Modifier.fillMaxSize().padding(relleno),
         contentPadding = PaddingValues(16.dp),
@@ -464,7 +487,7 @@ private fun Resultados(
                 style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
             )
             if (pendientes.isNotEmpty()) {
-                Apagado("Revisa las copias en tu galería antes de quitar los originales. El espacio se libera al vaciar la papelera.")
+                Apagado("Mira las copias antes de quitar los originales. El espacio se libera al vaciar la papelera.")
                 Spacer(Modifier.height(10.dp))
                 BotonBorrar(
                     if (pendientes.size == 1) "Quitar el original" else "Quitar los ${pendientes.size} originales",
@@ -480,6 +503,12 @@ private fun Resultados(
             Column(Modifier.fillMaxWidth().cristal(RoundedCornerShape(16.dp)).padding(14.dp)) {
                 Text(r.original.nombre, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Apagado(r.error ?: "${peso(r.original.peso)} → ${peso(r.nuevoPeso)}")
+                if (r.nueva > 0) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = {
+                        verVideo(c, ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, r.nueva))
+                    }) { Text("Ver copia") }
+                    TextButton(onClick = { verVideo(c, r.original.uri) }) { Text("Ver original") }
+                }
                 if (r.hdr) Apagado(
                     "El original es HDR: tiene más brillo y color que la copia, así que lo conservo. " +
                         "Si quieres quitarlo, hazlo desde Videos.",

@@ -100,4 +100,46 @@ class GuardadosTest {
         assertTrue(espera.size > 10)
         assertEquals(espera, Parecido.agrupar(l))
     }
+
+    @Test
+    fun tapaLaUbicacionDeUnMp4SinMoverNada() {
+        fun caja(t: String, c: ByteArray) = java.nio.ByteBuffer.allocate(8 + c.size).putInt(8 + c.size)
+            .put(t.toByteArray(Charsets.ISO_8859_1)).put(c).array()
+        val lugar = "+04.6097-074.0817/".toByteArray()
+        val b = caja("ftyp", ByteArray(8)) + caja("moov", caja("mvhd", ByteArray(20) { 1 }) + caja("udta", caja("\u00a9xyz", lugar))) +
+            caja("mdat", ByteArray(50) { 7 })
+        val f = File(dir.root, "v.mp4").apply { writeBytes(b) }
+        assertEquals(1, UbicacionMp4.quitar(f))
+        val d = f.readBytes()
+        assertEquals(b.size, d.size)
+        assertFalse(String(d, Charsets.ISO_8859_1).contains("04.6097"))
+        assertEquals(b.takeLast(58), d.takeLast(58))
+        assertEquals(0, UbicacionMp4.quitar(f))
+        // Un archivo cortado o ajeno no lo daña ni lo cuelga.
+        f.writeBytes(ByteArray(40) { 0x7F })
+        assertEquals(0, UbicacionMp4.quitar(f))
+    }
+
+    @Test
+    fun deLosRepetidosSiempreQuedaUno() {
+        fun crear(r: String, t: String, fecha: Long) = File(dir.root, r).apply { parentFile!!.mkdirs(); writeText(t); setLastModified(fecha) }
+        val x = "a".repeat(3000)
+        crear("Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Documents/f.pdf", x, 1000)
+        val queda = crear("Download/f.pdf", x, 2000)
+        crear("Download/f (1).pdf", x, 3000)
+        crear("Download/otro.pdf", "b".repeat(3000), 500)
+        val r = BuscaArchivos.repetidos(listOf(dir.root))
+        assertEquals(setOf("f.pdf", "f (1).pdf"), r.map { it.nombre }.toSet())
+        assertTrue(r.none { it.ruta == queda.path })
+        assertTrue(r.all { it.igualA == queda.path })
+    }
+
+    @Test
+    fun entiendeLasClavesDeWifi() {
+        val w = Codigos.wifi("WIFI:S:Mi casa;T:WPA;P:a\\;b\\\\c;H:true;;")
+        assertEquals("Mi casa", w["S"])
+        assertEquals("WPA", w["T"])
+        assertEquals("a;b\\c", w["P"])
+        assertEquals("true", w["H"])
+    }
 }

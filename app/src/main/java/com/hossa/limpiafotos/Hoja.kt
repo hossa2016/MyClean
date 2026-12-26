@@ -165,6 +165,11 @@ object Codigos {
     /** Claves de Wi-Fi y códigos de verificación en dos pasos: no se guardan en ninguna lista. */
     fun esSecreto(t: String) = t.trim().let { it.startsWith("WIFI:", true) || it.startsWith("otpauth", true) }
 
+    /** Los campos de «WIFI:S:casa;T:WPA;P:clave;;», sin las barras que protegen los signos. */
+    fun wifi(t: String): Map<String, String> =
+        Regex("([A-Z]):((?:\\\\.|[^;\\\\])*);").findAll(t.trim().drop(5))
+            .associate { it.groupValues[1] to it.groupValues[2].replace(Regex("\\\\(.)"), "$1") }
+
     /** La parte de la dirección que dice de quién es: «malo.com» en «bancolombia.com.co.malo.com». */
     fun dueno(sitio: String): String {
         val p = sitio.split('.')

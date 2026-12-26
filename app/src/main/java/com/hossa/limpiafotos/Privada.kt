@@ -115,7 +115,7 @@ private fun desbloquear(c: Context, avisar: (String) -> Unit, listo: () -> Unit)
 @Composable
 fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
     val c = LocalContext.current
-    val salir = { modelo.pantalla = Pantalla.Inicio }
+    val salir = modelo::atras
     var agregando by remember { mutableStateOf(false) }
     var marcadas by remember { mutableStateOf<Set<String>>(emptySet()) }
     var viendo by remember { mutableStateOf<Escondida?>(null) }
@@ -245,14 +245,31 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
                 else "Todavía no hay fotos aquí",
             )
             else Column(Modifier.fillMaxSize().padding(relleno)) {
+                val sueltas = lista.count { it.clave !in modelo.conCopia }
+                if (sueltas > 0) Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().cristal(RoundedCornerShape(18.dp)).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            if (sueltas == 1) "1 sin copia" else "$sueltas sin copia",
+                            color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold,
+                        )
+                        Apagado("Si pierdes el teléfono, se pierden.")
+                    }
+                    TextButton(onClick = { copiando = true }) { Text("Hacer copia") }
+                }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Apagado(if (lista.size == 1) "1 guardada" else "${lista.size} guardadas", Modifier.weight(1f))
+                    val dias = (System.currentTimeMillis() - modelo.fechaCopia) / 86_400_000
+                    Apagado(
+                        (if (lista.size == 1) "1 guardada" else "${lista.size} guardadas") +
+                            if (sueltas > 0) "" else if (dias < 1) " · copia hecha hoy" else " · copia de hace $dias días",
+                        Modifier.weight(1f),
+                    )
                     TextButton(onClick = { eligiendo = !eligiendo }) { Text(if (eligiendo) "Ver" else "Elegir") }
-                    Spacer(Modifier.size(8.dp))
-                    TextButton(onClick = { copiando = true }) { Text("Copia") }
                 }
                 if (modelo.ilegibles > 0) Text(
                     "Hay ${modelo.ilegibles} que no se pueden leer: el archivo está dañado.",

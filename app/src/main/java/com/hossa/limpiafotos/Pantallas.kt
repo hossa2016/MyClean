@@ -1,5 +1,11 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
+import android.os.Build
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.animation.togetherWith
@@ -132,11 +138,13 @@ fun Aplicacion(
     modelo: Modelo,
     parcial: Boolean,
     pedirAcceso: () -> Unit,
-    ejecutar: (Pantalla, Accion) -> Unit,
+    pedir: (Pantalla, Accion) -> Unit,
     esconder: (List<Medio>) -> Unit,
 ) {
     val contexto = LocalContext.current
-    var ampliada by remember { mutableStateOf<Medio?>(null) }
+    var borrando by remember { mutableStateOf<Pantalla?>(null) }
+    val ejecutar = { p: Pantalla, a: Accion -> if (a == Accion.Borrar && sinPreguntas(contexto)) borrando = p else pedir(p, a) }
+    var ampliada by remember { mutableStateOf<Vista?>(null) }
     val posiciones = List(Seccion.entries.size) { rememberLazyListState() }
 
     LaunchedEffect(modelo.mensaje) {
@@ -174,16 +182,32 @@ fun Aplicacion(
         when {
             x.editando != null -> Editor(x.editando, alGuardar = modelo::recargar) { modelo.editando = null }
             x.cortando != null -> CortarVideo(modelo, x.cortando) { modelo.cortandoVideo = null }
-            else -> Contenido(x.pantalla, modelo, parcial, pedirAcceso, ejecutar, esconder, posiciones) { ampliada = it }
+            else -> Contenido(x.pantalla, modelo, parcial, pedirAcceso, ejecutar, esconder, posiciones) { m, l -> ampliada = vistaDe(m, l) }
         }
     }
 
-    ampliada?.let { m ->
-        val editar = {
+    if (modelo.pantalla != Pantalla.Privada && modelo.pantalla != Pantalla.Recibido) modelo.trabajoCofre?.let { Trabajando(it) }
+    ampliada?.let { v ->
+        Ampliada(v, modelo, modelo.pantalla, esconder, { m ->
             ampliada = null
             if (m.esVideo) modelo.cortandoVideo = m else modelo.editando = m
-        }
-        Ampliada(m, if (modelo.pantalla == Pantalla.Papelera) null else editar) { ampliada = null }
+        }) { ampliada = null }
+    }
+    // Android pregunta antes de borrar, salvo que se le haya pedido que no: entonces pregunta la app.
+    borrando?.let { p ->
+        val n = modelo.marcadasEn(p).size
+        AlertDialog(
+            onDismissRequest = { borrando = null },
+            title = { Text("¿Borrar para siempre?") },
+            text = { Text((if (n == 1) "Es 1 elemento" else "Son $n elementos") + " de la papelera. Esto ya no se puede deshacer.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    borrando = null
+                    pedir(p, Accion.Borrar)
+                }, colors = textoRojo()) { Text("Borrar") }
+            },
+            dismissButton = { TextButton(onClick = { borrando = null }) { Text("Cancelar") } },
+        )
     }
     modelo.liberado?.let { b ->
         BackHandler { modelo.liberado = null }
@@ -204,7 +228,7 @@ private fun Contenido(
     ejecutar: (Pantalla, Accion) -> Unit,
     esconder: (List<Medio>) -> Unit,
     posiciones: List<LazyListState>,
-    ampliar: (Medio) -> Unit,
+    ampliar: (Medio, List<Medio>) -> Unit,
 ) {
     when (p) {
         Pantalla.Inicio -> Inicio(modelo, parcial, pedirAcceso, posiciones)
@@ -212,23 +236,23 @@ private fun Contenido(
             modelo, p, "Copias", modelo.duplicadas,
             "Son el mismo archivo repetido. Ya está marcado lo que sobra; la de la estrella se queda.",
             ejecutar,
-        ) { ampliar(it) }
+        ) { x, l -> ampliar(x, l) }
         Pantalla.Parecidas -> Grupos(
             modelo, p, "Parecidas", modelo.parecidas,
             "La estrella es la de mejor resolución. Mantén presionada una foto para verla grande.",
             ejecutar,
-        ) { ampliar(it) }
+        ) { x, l -> ampliar(x, l) }
         Pantalla.Borrosas -> Cuadricula(
             modelo, p, "Borrosas", modelo.borrosas,
             "De la más borrosa a la menos. Puede equivocarse: mira antes de borrar. ", ejecutar,
-        ) { ampliar(it) }
+        ) { x, l -> ampliar(x, l) }
         Pantalla.Capturas -> {
             val lista = remember(modelo.medios) { modelo.medios.filter { it.esCaptura } }
-            Cuadricula(modelo, p, "Capturas", lista, "", ejecutar) { ampliar(it) }
+            Cuadricula(modelo, p, "Capturas", lista, "", ejecutar) { x, l -> ampliar(x, l) }
         }
         Pantalla.Videos -> {
             val lista = remember(modelo.medios) { modelo.medios.filter { it.esVideo } }
-            Cuadricula(modelo, p, "Videos", lista, "", ejecutar) { ampliar(it) }
+            Cuadricula(modelo, p, "Videos", lista, "", ejecutar) { x, l -> ampliar(x, l) }
         }
         Pantalla.Papelera -> {
             var archivos by remember { mutableStateOf(false) }
@@ -242,11 +266,11 @@ private fun Contenido(
             else Cuadricula(
                 modelo, p, "Papelera", modelo.papelera,
                 "Esto sigue ocupando espacio hasta que lo borres. ", ejecutar, cambiar,
-            ) { ampliar(it) }
+            ) { x, l -> ampliar(x, l) }
         }
-        Pantalla.Guiada -> Guiada(modelo, ejecutar) { ampliar(it) }
+        Pantalla.Guiada -> Guiada(modelo, ejecutar) { x, l -> ampliar(x, l) }
         Pantalla.Escaner -> Escaner(modelo)
-        Pantalla.Recuerdos -> Recuerdos(modelo) { ampliar(it) }
+        Pantalla.Recuerdos -> Recuerdos(modelo) { x, l -> ampliar(x, l) }
         Pantalla.Deslizar -> Deslizar(modelo, ejecutar)
         Pantalla.Collage -> Collage(modelo)
         Pantalla.Pdf -> FotosAPdf(modelo)
@@ -263,9 +287,16 @@ private fun Contenido(
             Fuente.Telefono,
             modelo.criterio(p), { modelo.ordenarPor(p, it) }, modelo::tirar,
         ) { modelo.atras() }
+        Pantalla.Repetidos -> Archivos(
+            Fuente.Repetidos, modelo.criterio(p), { modelo.ordenarPor(p, it) }, modelo::tirar,
+        ) { modelo.atras() }
+        Pantalla.Recibido -> Recibido(modelo, esconder)
         Pantalla.Bateria -> Bateria { modelo.atras() }
     }
 }
+
+/** true si Android deja mandar a la papelera y borrar sin su propia pregunta. */
+fun sinPreguntas(c: android.content.Context) = Build.VERSION.SDK_INT >= 31 && android.provider.MediaStore.canManageMedia(c)
 
 @Composable
 fun Marco(
@@ -321,7 +352,13 @@ private fun BarraBorrar(modelo: Modelo, p: Pantalla, lista: List<Medio>, ejecuta
             OutlinedButton(onClick = { ejecutar(p, Accion.Restaurar) }, enabled = !modelo.preparando) { Text("Restaurar") }
             BotonBorrar("Borrar", { ejecutar(p, Accion.Borrar) }, Modifier.weight(1f), !modelo.preparando)
         } else {
-            BotonBorrar("A la papelera", { ejecutar(p, Accion.Papelera) }, Modifier.weight(1f), !modelo.preparando)
+            if (p == Pantalla.Videos && modelo.compresor.actual == null) OutlinedButton(onClick = {
+                modelo.compresor.limpiarResultados()
+                modelo.comprimir(elegidas, Calidad.Alta)
+                modelo.desmarcarTodas(p)
+                modelo.visitar(Pantalla.Comprimir, p)
+            }) { Text("Comprimir") }
+            BotonBorrar(if (p == Pantalla.Videos) "Quitar" else "A la papelera", { ejecutar(p, Accion.Papelera) }, Modifier.weight(1f), !modelo.preparando)
         }
     }
 }
@@ -363,7 +400,7 @@ private fun Cuadricula(
     ayuda: String,
     ejecutar: (Pantalla, Accion) -> Unit,
     arriba: @Composable () -> Unit = {},
-    ampliar: (Medio) -> Unit,
+    ampliar: (Medio, List<Medio>) -> Unit,
 ) {
     val criterio = modelo.criterio(p)
     val lista = remember(sinOrden, criterio) {
@@ -411,7 +448,7 @@ private fun Cuadricula(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     items(lista, key = { it.id }) { m ->
-                        Celda(m, m.id in ids, false, Modifier.aspectRatio(1f), { ampliar(m) }) {
+                        Celda(m, m.id in ids, false, Modifier.aspectRatio(1f), { ampliar(m, lista) }) {
                             modelo.alternar(p, m)
                         }
                     }
@@ -430,7 +467,7 @@ private fun Grupos(
     sinOrden: List<List<Medio>>,
     ayuda: String,
     ejecutar: (Pantalla, Accion) -> Unit,
-    ampliar: (Medio) -> Unit,
+    ampliar: (Medio, List<Medio>) -> Unit,
 ) {
     val criterio = modelo.criterio(p)
     val grupos = remember(sinOrden, criterio) { criterio.ordenarGrupos(sinOrden) }
@@ -485,7 +522,7 @@ private fun Grupos(
                             items(g, key = { it.id }) { m ->
                                 Celda(
                                     m, m.id in ids, m.id == g.first().id,
-                                    Modifier.size(132.dp), { ampliar(m) },
+                                    Modifier.size(132.dp), { ampliar(m, g) },
                                 ) { modelo.alternar(p, m) }
                             }
                         }
@@ -574,41 +611,89 @@ fun Foto(m: Medio, lado: Int, modifier: Modifier, escala: ContentScale) {
     }
 }
 
+/** Lo que se está viendo en grande y las demás de la misma lista, para pasar de una a otra. */
+class Vista(val lista: List<Medio>, val inicio: Int)
+
+private fun vistaDe(m: Medio, lista: List<Medio>): Vista =
+    lista.indexOfFirst { it.id == m.id }.let { if (it < 0) Vista(listOf(m), 0) else Vista(lista, it) }
+
 @Composable
-private fun Ampliada(m: Medio, editar: (() -> Unit)?, cerrar: () -> Unit) {
+private fun Ampliada(v: Vista, modelo: Modelo, p: Pantalla, esconder: (List<Medio>) -> Unit, editar: (Medio) -> Unit, cerrar: () -> Unit) {
     val contexto = LocalContext.current
+    val paginas = rememberPagerState(v.inicio) { v.lista.size }
+    val zoom = remember(paginas.settledPage) { Zoom() }
+    val m = v.lista[paginas.currentPage.coerceIn(v.lista.indices)]
+    var compartiendo by remember { mutableStateOf<Medio?>(null) }
     Dialog(cerrar, DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-            FotoConZoom(m, remember { Zoom() }, Modifier.weight(1f).fillMaxWidth())
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                BotonIcono(Iconos.cerrar, "Cerrar", cerrar)
                 Column(Modifier.weight(1f)) {
-                    Text(m.nombre, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        "${m.carpeta.trimEnd('/')} · ${peso(m.peso)}",
-                        color = Color.White.copy(alpha = 0.7f),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                if (m.esVideo) {
-                    IconButton(onClick = {
-                        try {
-                            contexto.startActivity(
-                                Intent(Intent.ACTION_VIEW).setDataAndType(m.uri, "video/*")
-                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                            )
-                        } catch (e: Exception) {
-                            Toast.makeText(contexto, "No pude abrir el video", Toast.LENGTH_SHORT).show()
-                        }
-                    }) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = "Reproducir", tint = Color.White)
+                    LetraContenida(1.3f) {
+                        Text(
+                            DateUtils.formatDateTime(
+                                contexto, m.momento,
+                                DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH,
+                            ),
+                            color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${peso(m.peso)} · ${m.nombre}", color = Color.White.copy(alpha = .7f), maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
+                        )
                     }
                 }
-                if (editar != null) TextButton(onClick = editar) { Text(if (m.esVideo) "Recortar" else "Editar", color = Color.White) }
-                TextButton(onClick = cerrar) { Text("Cerrar", color = Color.White) }
+            }
+            HorizontalPager(
+                paginas, Modifier.weight(1f).fillMaxWidth(), pageSpacing = 14.dp, key = { v.lista[it].id },
+                // Con la foto acercada, arrastrar la mueve en vez de pasar a la siguiente.
+                userScrollEnabled = zoom.escala == 1f,
+            ) { i ->
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    val x = v.lista[i]
+                    FotoConZoom(x, if (i == paginas.settledPage) zoom else remember { Zoom() }, Modifier.fillMaxSize())
+                    if (x.esVideo) BotonIcono(Iconos.reproducir, "Reproducir", { verVideo(contexto, x.uri) }, lado = 72.dp)
+                }
+            }
+            val marcable = p in setOf(
+                Pantalla.Duplicadas, Pantalla.Parecidas, Pantalla.Capturas, Pantalla.Videos, Pantalla.Borrosas, Pantalla.Papelera,
+            )
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                if (marcable) {
+                    val si = m.id in modelo.marcadasEn(p)
+                    AccionVista(Iconos.casilla, if (si) "Quitar marca" else "Marcar", si) { modelo.alternar(p, m) }
+                }
+                if (p != Pantalla.Papelera) {
+                    AccionVista(Iconos.enviar, "Compartir") { compartiendo = m }
+                    AccionVista(if (m.esVideo) Iconos.tijeras else Iconos.lapiz, if (m.esVideo) "Recortar" else "Editar") { editar(m) }
+                    AccionVista(Iconos.candado, "Esconder") {
+                        cerrar()
+                        esconder(listOf(m))
+                    }
+                }
             }
         }
+        compartiendo?.let { x -> Compartir(modelo, listOf(x)) { compartiendo = null } }
     }
 }
+
+@Composable
+private fun AccionVista(icono: ImageVector, texto: String, activa: Boolean = false, hacer: () -> Unit) = Column(
+    Modifier.clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = hacer).padding(horizontal = 10.dp, vertical = 6.dp),
+    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+) {
+    val color = if (activa) MaterialTheme.colorScheme.error else Color.White
+    Icon(icono, null, Modifier.size(26.dp), tint = color)
+    LetraContenida(1.1f) { Text(texto, color = color, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+}
+
+fun verVideo(c: android.content.Context, uri: android.net.Uri) = abrir(
+    c, Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+    "No pude abrir el video",
+)
 
 // ---------- Modo deslizar ----------
 

@@ -214,6 +214,7 @@ class RecorridoTest {
             tocar("Saltar")
             tocar("Saltar")
             Thread.sleep(1500)
+            repeat(2) { frescos(); if (d.hasObject(By.text("Videos grandes")) || d.hasObject(By.text("Fotos borrosas"))) tocar("Saltar"); Thread.sleep(700) }
             foto("69_guia_whatsapp")
             tocar("Saltar")
             Thread.sleep(800)
@@ -239,8 +240,10 @@ class RecorridoTest {
             ir(Pantalla.Pdf)
             elegirFotos(3)
             tocar("Seguir")
-            Thread.sleep(1000)
+            Thread.sleep(3000)
             tocar("Documento")
+            frescos()
+            d.findObject(By.desc("Bajar página 1"))?.click()
             foto("82_pdf")
             tocar("Crear PDF")
             d.wait(Until.hasObject(By.text("PDF creado")), 30000)
@@ -392,6 +395,61 @@ class RecorridoTest {
             foto("41_liberado")
             d.click(d.displayWidth / 2, d.displayHeight / 2)
             Thread.sleep(800)
+        }
+        paso("ver grande") {
+            ir(Pantalla.Capturas)
+            frescos()
+            d.wait(Until.findObjects(By.descContains(".png")), 5000).first().longClick()
+            Thread.sleep(1500)
+            foto("91_vista")
+            val w = d.displayWidth
+            d.swipe(w * 8 / 10, d.displayHeight / 2, w * 2 / 10, d.displayHeight / 2, 15)
+            Thread.sleep(1200)
+            tocar("Marcar")
+            foto("92_vista_siguiente")
+            anotar("marcada desde la vista grande: ${marcadas(Pantalla.Capturas)}")
+            d.pressBack()
+        }
+        paso("repetidos") {
+            ir(Pantalla.Repetidos)
+            Thread.sleep(3000)
+            foto("93_repetidos")
+            ir(Pantalla.WhatsApp)
+            Thread.sleep(2000)
+            tocar("Enviados")
+            foto("94_enviados")
+        }
+        paso("ubicación") {
+            val r = c.contentResolver
+            for (m in Biblioteca.leer(r).filter { it.nombre.startsWith("gps") || it.nombre.startsWith("viaje") }) {
+                val antes = SinUbicacion.tiene(c, m)
+                val f = SinUbicacion.copia(c, m)
+                val copia = m.copy(uri = android.net.Uri.fromFile(f))
+                anotar("sin ubicación ${m.nombre}: antes $antes, después ${SinUbicacion.tiene(c, copia)}, pesa ${f.length()} de ${m.peso}")
+                if (SinUbicacion.tiene(c, copia)) fallos += "la copia de ${m.nombre} todavía dice dónde se tomó"
+            }
+        }
+        paso("recibir") {
+            val m = Biblioteca.leer(c.contentResolver).first { it.nombre.startsWith("foto") }
+            val dir = File(c.cacheDir, "compartir/prueba").apply { mkdirs() }
+            val f = File(dir, "de otra app.jpg")
+            c.contentResolver.openInputStream(m.uri)!!.use { e -> f.outputStream().use { e.copyTo(it) } }
+            // Lo propio de la app no se acepta como si viniera de otra.
+            val propia = androidx.core.content.FileProvider.getUriForFile(c, "${c.packageName}.compartir", f)
+            anotar("rechaza rutas y archivos propios: ${Recibidos.abrir(c, listOf(propia, android.net.Uri.fromFile(f)), emptyList()).isEmpty()}")
+            anotar("reconoce la de la galería: ${Recibidos.abrir(c, listOf(m.uri), listOf(m)).single().id == m.id}")
+            anotar("abre una que no conoce: ${Recibidos.abrir(c, listOf(m.uri), emptyList()).single().let { it.id < 0 && it.peso == f.length() }}")
+            d.executeShellCommand("am start -a android.intent.action.SEND -t image/jpeg -n ${c.packageName}/.MainActivity --eu android.intent.extra.STREAM ${m.uri} --grant-read-uri-permission")
+            Thread.sleep(3500)
+            foto("95_recibido")
+            tocar("Convertir en PDF")
+            Thread.sleep(3000)
+            foto("96_recibido_pdf")
+            tocar("Crear PDF")
+            anotar("PDF de lo compartido: ${d.wait(Until.hasObject(By.text("PDF creado")), 30000)}")
+            tocar("Listo")
+            Thread.sleep(800)
+            anotar("vuelve a lo compartido: ${enModelo { it.pantalla }}")
         }
         paso("secciones") {
             ir(Pantalla.Inicio)

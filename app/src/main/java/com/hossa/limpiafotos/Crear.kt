@@ -1,5 +1,6 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
@@ -236,9 +237,10 @@ private val fondos = listOf(
 fun Collage(modelo: Modelo) {
     val c = LocalContext.current
     val alcance = rememberCoroutineScope()
-    val salir = { modelo.pantalla = Pantalla.Inicio }
-    var elegidas by remember { mutableStateOf<List<Medio>>(emptyList()) }
-    var armando by remember { mutableStateOf(false) }
+    val salir = modelo::atras
+    val recibidas = remember { modelo.paraCollage.also { modelo.paraCollage = emptyList() } }
+    var elegidas by remember { mutableStateOf(recibidas) }
+    var armando by remember { mutableStateOf(recibidas.isNotEmpty()) }
     if (!armando) {
         val fotos = remember(modelo.medios) { modelo.medios.filter { !it.esVideo } }
         ElegirVarias("Collage", "Elige de 2 a 6 fotos.", fotos, 2, 6, "Armar collage", elegidas, salir) {
@@ -272,7 +274,7 @@ fun Collage(modelo: Modelo) {
             piezas = r
         }
     }
-    val volver = { armando = false }
+    val volver = { if (recibidas.isNotEmpty()) modelo.atras() else armando = false }
     BackHandler(onBack = volver)
     val lista = piezas
     val disenos = Mosaico.disenos(lista?.size ?: 2)
@@ -500,103 +502,43 @@ internal suspend fun crearPdf(
 @Composable
 fun FotosAPdf(modelo: Modelo) {
     val c = LocalContext.current
-    val alcance = rememberCoroutineScope()
-    val salir = { modelo.pantalla = Pantalla.Inicio }
-    var paginas by remember { mutableStateOf<List<Medio>>(emptyList()) }
-    var armando by remember { mutableStateOf(false) }
+    val recibidas = remember { modelo.paraPdf.also { modelo.paraPdf = emptyList() } }
+    var elegidas by remember { mutableStateOf(recibidas) }
+    var armando by remember { mutableStateOf(recibidas.isNotEmpty()) }
+    var paginas by remember { mutableStateOf<List<Pagina>?>(null) }
+    var cual by remember { mutableIntStateOf(0) }
+    val dir = remember { java.io.File(c.cacheDir, "paginas/${java.util.UUID.randomUUID()}") }
+    DisposableEffect(Unit) { onDispose { dir.deleteRecursively() } }
     if (!armando) {
         val fotos = remember(modelo.medios) { modelo.medios.filter { !it.esVideo } }
         ElegirVarias(
-            "Fotos a PDF", "Tócalas en el orden de las páginas. Máximo 50.", fotos, 1, 50, "Seguir", paginas, salir,
+            "Fotos a PDF", "Tócalas en el orden de las páginas. Máximo 50.", fotos, 1, 50, "Seguir", elegidas, modelo::atras,
         ) {
-            paginas = it
+            elegidas = it
+            paginas = null
             armando = true
         }
         return
     }
-    var nombre by remember { mutableStateOf("Fotos ${ahora()}") }
-    var documento by remember { mutableStateOf(false) }
-    var carta by remember { mutableStateOf(true) }
-    var haciendo by remember { mutableIntStateOf(0) }
-    var hecho by remember { mutableStateOf<Pair<Uri, Long>?>(null) }
-    val volver = { armando = false }
-    BackHandler(onBack = volver)
-
-    fun mover(i: Int, a: Int) {
-        if (a !in paginas.indices) return
-        paginas = paginas.toMutableList().also { it.add(a, it.removeAt(i)) }
-    }
-
-    Box {
-        Marco(
-            "Fotos a PDF", volver,
-            abajo = {
-                Surface(color = Color.Transparent) {
-                    Button(
-                        onClick = {
-                            haciendo = 1
-                            alcance.launch {
-                                try {
-                                    hecho = crearPdf(
-                                        c, paginas.map { m -> { Taller.abrir(c, m.uri, 4_000_000) } }, nombre, documento, carta,
-                                    ) { haciendo = it }
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Throwable) {
-                                    modelo.mensaje = falloPdf(e)
-                                }
-                                haciendo = 0
-                            }
-                        },
-                        enabled = haciendo == 0 && paginas.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
-                    ) { Text("Crear PDF · ${paginas.size} " + if (paginas.size == 1) "página" else "páginas") }
-                }
-            },
-        ) { relleno ->
-            LazyColumn(
-                Modifier.fillMaxSize().padding(relleno),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                item {
-                    OutlinedTextField(
-                        nombre, { nombre = it }, Modifier.fillMaxWidth(), label = { Text("Nombre") }, singleLine = true,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(!documento, { documento = false }, { Text("Fotos a color") })
-                        FilterChip(documento, { documento = true }, { Text("Documento") })
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(carta, { carta = true }, { Text("Hoja carta") })
-                        FilterChip(!carta, { carta = false }, { Text("Sin márgenes") })
-                    }
-                    Apagado(
-                        if (documento) "Quita sombras y deja el papel blanco y la letra negra, como un escáner. Usa fotos rectas y de cerca."
-                        else "Las fotos quedan como están. Para recibos o papeles, elige Documento.",
-                    )
-                }
-                itemsIndexed(paginas, key = { _, m -> m.id }) { i, m ->
-                    Row(
-                        Modifier.fillMaxWidth().cristal(RoundedCornerShape(16.dp)).padding(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Foto(m, 256, Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)), ContentScale.Crop)
-                        Text("Página ${i + 1}", Modifier.weight(1f).padding(start = 12.dp), fontWeight = FontWeight.SemiBold)
-                        BotonIcono(Iconos.subir, "Subir", { mover(i, i - 1) }, enabled = i > 0, lado = 40.dp)
-                        Spacer(Modifier.size(8.dp))
-                        BotonIcono(Iconos.bajar, "Bajar", { mover(i, i + 1) }, enabled = i < paginas.lastIndex, lado = 40.dp)
-                    }
-                }
+    LaunchedEffect(elegidas) {
+        val r = mutableListOf<Pagina>()
+        elegidas.forEachIndexed { i, m ->
+            cual = i + 1
+            try {
+                r += withContext(Dispatchers.Default) { paginaDe(c, dir, m.uri, false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                modelo.mensaje = "No pude abrir ${m.nombre}"
             }
         }
-        if (haciendo > 0) Trabajando("Página $haciendo de ${paginas.size}…")
+        paginas = r
     }
-    hecho?.let { (uri, tam) ->
-        Guardado(
-            "PDF creado", "Pesa ${peso(tam)}. Está en Descargas, en la carpeta Iris.",
-            { compartir(c, uri, "application/pdf") }, { hecho = null }, salir,
-        )
-    }
+    val volver = { if (recibidas.isNotEmpty()) modelo.atras() else armando = false }
+    BackHandler(onBack = volver)
+    val lista = paginas
+    if (lista == null) {
+        Marco("Fotos a PDF", volver) { }
+        Trabajando("Foto $cual de ${elegidas.size}…")
+    } else Armar(modelo, "Fotos", dir, lista, false, volver, { paginas = it }, modelo::atras)
 }
