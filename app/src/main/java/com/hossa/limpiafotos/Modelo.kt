@@ -510,7 +510,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
 
     fun copiarCofre(contrasena: String) = enCofre("Creando la copia…") {
         val n = withContext(Dispatchers.IO) { cofre.exportar(contrasena) { trabajoCofre = it } }
-        mensaje = "Copia de $n lista y comprobada, en Descargas, carpeta Limpia Fotos"
+        mensaje = "Copia de $n lista y comprobada, en Descargas, carpeta Iris"
     }
 
     fun restaurarCofre(uri: android.net.Uri, contrasena: String) = enCofre("Leyendo la copia…") {

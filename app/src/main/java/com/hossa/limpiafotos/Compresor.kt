@@ -270,7 +270,7 @@ class Compresor private constructor(private val app: Application) {
         val valores = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "${m.nombre.substringBeforeLast('.')}_$marca.mp4")
             put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, carpeta ?: "Movies/Limpia Fotos/")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, carpeta ?: "Movies/Iris/")
             put(MediaStore.MediaColumns.DATE_TAKEN, m.momento)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }

@@ -59,3 +59,7 @@ ir('Pdf')
 for x, p in nodos()[:]:
     if x.endswith('.jpg'): sh('shell', 'input', 'tap', *map(str, p)); break
 time.sleep(1); tocar('Seguir'); tocar('Crear PDF'); print('pdf:', bool(hay('PDF creado', 30)))
+
+sh('shell', 'input', 'keyevent', '3'); time.sleep(2)
+sh('shell', 'input', 'swipe', '540', '1900', '540', '500', '250'); time.sleep(3); foto('F5_cajon')
+print('en el cajón:', [x for x, _ in nodos() if x in ('Iris', 'Limpia Fotos')])

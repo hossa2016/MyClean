@@ -1,4 +1,4 @@
-# Limpia Fotos
+# Iris
 
 App personal para liberar espacio en un teléfono Android (11 o superior).
 

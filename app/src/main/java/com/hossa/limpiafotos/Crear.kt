@@ -283,7 +283,7 @@ fun Collage(modelo: Modelo) {
                     val w = if (proporcion >= 1) 2400 else 2160
                     val b = Bitmap.createBitmap(w, (w / proporcion).roundToInt(), Bitmap.Config.ARGB_8888)
                     pintarCollage(android.graphics.Canvas(b), b.width.toFloat(), b.height.toFloat(), diseno, p, estilo)
-                    Taller.escribir(c, "Collage ${ahora()}", "Pictures/Limpia Fotos/", System.currentTimeMillis(), b, null)
+                    Taller.escribir(c, "Collage ${ahora()}", "Pictures/Iris/", System.currentTimeMillis(), b, null)
                 }
                 modelo.recargar()
             } catch (e: CancellationException) {
@@ -423,7 +423,7 @@ fun Collage(modelo: Modelo) {
     }
     guardado?.let { uri ->
         Guardado(
-            "Collage guardado", "Está en tu galería, en Limpia Fotos.",
+            "Collage guardado", "Está en tu galería, en Iris.",
             { compartir(c, uri, "image/jpeg") }, { guardado = null }, salir,
         )
     }
@@ -442,7 +442,7 @@ internal suspend fun crearPdf(
     val valores = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, "$limpio.pdf")
         put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
-        put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Limpia Fotos/")
+        put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Iris/")
         put(MediaStore.MediaColumns.IS_PENDING, 1)
     }
     val uri = checkNotNull(
@@ -578,7 +578,7 @@ fun FotosAPdf(modelo: Modelo) {
     }
     hecho?.let { (uri, tam) ->
         Guardado(
-            "PDF creado", "Pesa ${peso(tam)}. Está en Descargas, en la carpeta Limpia Fotos.",
+            "PDF creado", "Pesa ${peso(tam)}. Está en Descargas, en la carpeta Iris.",
             { compartir(c, uri, "application/pdf") }, { hecho = null }, salir,
         )
     }

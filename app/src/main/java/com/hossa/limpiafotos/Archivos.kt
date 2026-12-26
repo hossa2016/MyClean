@@ -119,7 +119,7 @@ internal fun PedirAccesoTotal(relleno: PaddingValues) {
     Column(Modifier.fillMaxSize().padding(relleno).padding(20.dp)) {
         Text(
             "Para ver todas las carpetas, Android pide un permiso aparte: " +
-                "«Acceso a todos los archivos». Actívalo para Limpia Fotos y vuelve.",
+                "«Acceso a todos los archivos». Actívalo para Iris y vuelve.",
         )
         Spacer(Modifier.height(16.dp))
         Button(onClick = { pedirAccesoTotal(c) }, modifier = Modifier.fillMaxWidth()) { Text("Dar acceso") }

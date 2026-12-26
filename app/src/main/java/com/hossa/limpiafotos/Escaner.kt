@@ -669,7 +669,7 @@ private fun Armar(
     }
     hecho?.let { (uri, tam) ->
         Guardado(
-            "PDF creado", "Pesa ${peso(tam)}. Está en Descargas, en la carpeta Limpia Fotos.",
+            "PDF creado", "Pesa ${peso(tam)}. Está en Descargas, en la carpeta Iris.",
             { compartir(c, uri, "application/pdf") }, { hecho = null }, listo,
         )
     }

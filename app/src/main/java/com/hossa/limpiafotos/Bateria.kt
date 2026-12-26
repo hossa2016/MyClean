@@ -225,7 +225,7 @@ private fun corta(ms: Long): String {
 internal fun PedirAccesoUso(relleno: PaddingValues) {
     val c = LocalContext.current
     Column(Modifier.fillMaxSize().padding(relleno).padding(20.dp)) {
-        Text("Android pide un permiso aparte para esto. Busca Limpia Fotos en la lista que se abre y actívala.")
+        Text("Android pide un permiso aparte para esto. Busca Iris en la lista que se abre y actívala.")
         Spacer(Modifier.height(16.dp))
         Button(
             onClick = {

@@ -4,6 +4,7 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.max
@@ -68,7 +70,10 @@ fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit, posicion: 
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("Limpia Fotos", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(58.dp))
+                Text("Iris", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            }
         }
         item {
             Column(

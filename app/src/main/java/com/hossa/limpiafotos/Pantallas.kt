@@ -96,7 +96,7 @@ fun PantallaPermiso(pedir: () -> Unit) {
         Modifier.fillMaxSize().safeDrawingPadding().padding(28.dp),
         verticalArrangement = Arrangement.Center,
     ) {
-        Text("Limpia Fotos", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text("Iris", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
         Text(
             "Necesita ver tus fotos y videos para encontrar los repetidos. " +

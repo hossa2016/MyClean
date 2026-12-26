@@ -284,7 +284,7 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
             val valores = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, "$nombre.jpg")
                 put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, carpeta ?: "Pictures/Limpia Fotos/")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, carpeta ?: "Pictures/Iris/")
                 put(MediaStore.MediaColumns.DATE_TAKEN, momento)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }

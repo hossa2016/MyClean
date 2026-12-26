@@ -4,7 +4,7 @@
     android:background="@drawable/widget_fondo" android:orientation="vertical"
     android:gravity="center_vertical" android:padding="16dp">
     <TextView android:id="@+id/libre" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:maxLines="1" android:text="Limpia Fotos" android:textColor="#F1F5F3"
+        android:maxLines="1" android:text="Iris" android:textColor="#F1F5F3"
         android:textSize="22dp" android:textStyle="bold" />
     <ProgressBar android:id="@+id/barra" style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent" android:layout_height="8dp" android:layout_marginTop="8dp"

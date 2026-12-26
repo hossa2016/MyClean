@@ -71,7 +71,7 @@ class RecorridoTest {
         c.startActivity(
             c.packageManager.getLaunchIntentForPackage(c.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
-        d.wait(Until.hasObject(By.text("Limpia Fotos")), 15000)
+        d.wait(Until.hasObject(By.text("Iris")), 15000)
         d.wait(Until.gone(By.textContains("Comparando")), 120000)
         Thread.sleep(3000)
         foto("01_inicio")

@@ -168,7 +168,7 @@ class Cofre(private val c: Context) {
         val valores = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, e.nombre)
             put(MediaStore.MediaColumns.MIME_TYPE, e.tipo)
-            put(MediaStore.MediaColumns.RELATIVE_PATH, carpeta ?: "Pictures/Limpia Fotos/")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, carpeta ?: "Pictures/Iris/")
             put(MediaStore.MediaColumns.DATE_TAKEN, e.momento)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
@@ -213,7 +213,7 @@ class Cofre(private val c: Context) {
         val valores = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "Copia privada ${java.time.LocalDate.now()}.lfcopia")
             put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Limpia Fotos/")
+            put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Iris/")
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri = checkNotNull(
