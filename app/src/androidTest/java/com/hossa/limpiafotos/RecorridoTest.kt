@@ -405,6 +405,7 @@ class RecorridoTest {
             val w = d.displayWidth
             d.swipe(w * 8 / 10, d.displayHeight / 2, w * 2 / 10, d.displayHeight / 2, 15)
             Thread.sleep(1200)
+            enModelo { it.desmarcarTodas(Pantalla.Capturas) }
             tocar("Marcar")
             foto("92_vista_siguiente")
             anotar("marcada desde la vista grande: ${marcadas(Pantalla.Capturas)}")
@@ -414,6 +415,16 @@ class RecorridoTest {
             ir(Pantalla.Repetidos)
             Thread.sleep(3000)
             foto("93_repetidos")
+            val quedan = { File("/sdcard/Download").walk().filter { it.isFile && it.name.startsWith("factura") }.map { it.name }.sorted().toList() }
+            anotar("facturas antes: ${quedan()}")
+            tocar("Todos")
+            frescos()
+            d.findObjects(By.text("Todos")).last().click()
+            Thread.sleep(500)
+            tocar("A la papelera")
+            Thread.sleep(2000)
+            anotar("facturas después: ${quedan()}")
+            if (quedan().size != 1) fallos += "de las facturas repetidas debía quedar una"
             ir(Pantalla.WhatsApp)
             Thread.sleep(2000)
             tocar("Enviados")
@@ -461,6 +472,25 @@ class RecorridoTest {
             foto("52_telefono_fondo")
             tocar("Limpiar")
             anotar("abre sin volver a comparar: ${enModelo { it.avance == null }}; guardado: ${File(c.filesDir, "analisis.txt").length()} bytes")
+        }
+        paso("sin preguntas") {
+            d.executeShellCommand("appops set ${c.packageName} MANAGE_MEDIA allow")
+            ir(Pantalla.Capturas)
+            val antes = Biblioteca.leer(c.contentResolver).count { it.esCaptura }
+            enModelo { it.marcarTodas(Pantalla.Capturas, it.medios.filter { m -> m.esCaptura }.take(2)) }
+            tocar("A la papelera")
+            Thread.sleep(3000)
+            anotar("capturas: $antes; sin que Android pregunte: ${Biblioteca.leer(c.contentResolver).count { it.esCaptura }}")
+            ir(Pantalla.Papelera)
+            tocar("Todas")
+            tocar("Borrar")
+            Thread.sleep(800)
+            foto("97_pregunta_propia")
+            anotar("pregunta la app antes de borrar: ${d.hasObject(By.text("¿Borrar para siempre?"))}")
+            if (!d.hasObject(By.text("¿Borrar para siempre?"))) fallos += "borró para siempre sin preguntar"
+            tocar("Cancelar")
+            anotar("al cancelar siguen en la papelera: ${Biblioteca.leer(c.contentResolver, papelera = true).size}")
+            d.executeShellCommand("appops set ${c.packageName} MANAGE_MEDIA default")
         }
         paso("privada") {
             d.executeShellCommand("locksettings set-pin 1234")

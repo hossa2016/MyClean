@@ -102,8 +102,13 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
         // Que no quede marcado algo que aquí no se ve.
         if (paso == Paso.Videos && modelo.pantalla == Pantalla.Guiada) modelo.dejarMarcadas(Pantalla.Videos, videos)
     }
-    val seguir = { modelo.pasoGuia += 1 }
+    val seguir = {
+        // Las marqué yo para este paso: si se salta, no quedan esperando en Capturas.
+        if (paso == Paso.Capturas) modelo.desmarcarTodas(Pantalla.Capturas)
+        modelo.pasoGuia += 1
+    }
     val salir = {
+        if (paso == Paso.Capturas) modelo.desmarcarTodas(Pantalla.Capturas)
         modelo.empezarGuia()
         modelo.atras()
     }

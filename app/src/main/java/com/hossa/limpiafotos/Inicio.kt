@@ -106,7 +106,7 @@ fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit, posiciones
         // La hora y la batería se leen aunque pase una foto clara por detrás.
         Box(
             Modifier.fillMaxWidth().height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 14.dp)
-                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .85f), Color.Transparent))),
+                .background(Brush.verticalGradient(0f to Color.Black, .62f to Color.Black.copy(alpha = .88f), 1f to Color.Transparent)),
         )
         BarraSecciones(modelo, Modifier.align(Alignment.BottomCenter))
     }
@@ -115,11 +115,11 @@ fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit, posiciones
 @Composable
 private fun BarraSecciones(modelo: Modelo, modifier: Modifier) = Box(
     modifier.fillMaxWidth()
-        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .88f))))
+        .background(Brush.verticalGradient(0f to Color.Transparent, .4f to Color.Black.copy(alpha = .85f), 1f to Color.Black))
         .navigationBarsPadding().padding(start = 18.dp, end = 18.dp, top = 26.dp, bottom = 10.dp),
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(CircleShape).background(Color(0xF0101715)).cristal(CircleShape).padding(6.dp)
+        Modifier.fillMaxWidth().clip(CircleShape).background(Color(0xFF0D1412)).cristal(CircleShape).padding(6.dp)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {

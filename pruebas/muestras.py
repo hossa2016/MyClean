@@ -26,6 +26,9 @@ ff('-i', C+'viaje.mp4','-t','4','-s','640x360','-b:v','1M', W+'WhatsApp Video/VI
 open(W+'WhatsApp Voice Notes/202612/PTT-1.opus','wb').write(os.urandom(400000))
 open(W+'WhatsApp Documents/contrato.pdf','wb').write(os.urandom(900000))
 open('m/Download/instalador.apk','wb').write(os.urandom(30_000_000))
+factura=os.urandom(400_000)
+for n in ('factura.pdf','factura (1).pdf','factura (2).pdf'): open('m/Download/'+n,'wb').write(factura)
+os.makedirs(W+'WhatsApp Documents/Sent',exist_ok=True); open(W+'WhatsApp Documents/Sent/enviado.pdf','wb').write(os.urandom(300_000))
 open('m/Download/viejo.zip','wb').write(os.urandom(12_000_000))
 
 # ubicación y fechas de otros años

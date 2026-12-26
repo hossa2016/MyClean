@@ -100,7 +100,7 @@ fun BotonBorrar(texto: String, onClick: () -> Unit, modifier: Modifier = Modifie
 
 /** Oscurece hacia abajo para que un botón se lea sobre la lista que pasa por detrás. */
 fun Modifier.veloAbajo(): Modifier = background(
-    Brush.verticalGradient(0f to Color.Transparent, .35f to Color.Black.copy(alpha = .80f), 1f to Color.Black.copy(alpha = .94f)),
+    Brush.verticalGradient(0f to Color.Transparent, .24f to Color.Black.copy(alpha = .86f), 1f to Color.Black.copy(alpha = .96f)),
 )
 
 /** Los márgenes de [this], pero solo el de abajo: para que una lista llegue hasta el borde. */

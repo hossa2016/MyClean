@@ -9,11 +9,14 @@ App personal para liberar espacio en un teléfono Android (11 o superior).
 - Carpeta privada: fotos cifradas que se abren con huella. Al desinstalar la app se pierden, salvo que hagas la copia con contraseña.
 - Limpieza guiada, widget y accesos directos.
 - Escáner: códigos QR, mostrando a qué sitio llevan antes de abrirlos, y documentos a PDF.
+- Compartir hacia Iris: desde otra app, para editar, leer un QR, hacer un PDF, un collage o esconder.
+- Compartir sin ubicación: entrega una copia que ya no dice dónde se tomó.
+- Documentos repetidos: el mismo PDF, audio o instalador bajado varias veces; siempre queda uno.
 - Un día como hoy: fotos de esta fecha en otros años.
 - Borrosas: las detecta y las propone, sin marcarlas.
 - Comparar: dos fotos a la vez con el mismo zoom.
 - Comprimir videos: crea una copia liviana y conserva el original hasta que tú lo quites.
-- WhatsApp, apps sin usar, mapa de espacio, historial y recordatorio semanal.
+- WhatsApp, apps sin usar, mapa de espacio, lo liberado por mes y recordatorio semanal.
 - Capturas de pantalla y videos, ordenados para limpiar rápido.
 - Revisar deslizando: izquierda borra, derecha conserva.
 - Orden por tamaño, fecha, nombre o duración.
@@ -25,5 +28,5 @@ No pide permiso de internet, así que las fotos no salen del teléfono.
 
 ## Instalar
 
-Cada cambio en `main` compila el APK. Descárgalo desde **Releases → Última versión**
+Cada cambio en `main` compila el APK. Descárgalo desde **Releases → Iris, última versión**
 e instálalo encima del anterior.

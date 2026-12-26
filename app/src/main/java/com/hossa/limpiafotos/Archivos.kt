@@ -251,12 +251,16 @@ fun Archivos(
                 )
                 Ordenar(criterio, Criterio.basicos + Criterio.Nombre, ordenarPor)
                 Text(
-                    if (todos == null) if (fuente == Fuente.Repetidos) "Comparando archivos…" else "Buscando archivos…"
+                    if (todos != null && lista.isEmpty()) ""
+                    else if (todos == null) if (fuente == Fuente.Repetidos) "Comparando archivos…" else "Buscando archivos…"
                     else "${lista.size} archivos · ${Formatter.formatShortFileSize(c, lista.sumOf { it.peso })}",
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                LazyColumn(Modifier.weight(1f), contentPadding = relleno.alFondo()) {
+                if (todos != null && lista.isEmpty()) Vacio(
+                    PaddingValues(0.dp), if (fuente == Fuente.Repetidos) "No hay documentos repetidos" else "No hay nada con esos filtros",
+                )
+                else LazyColumn(Modifier.weight(1f), contentPadding = relleno.alFondo()) {
                     items(lista, key = { it.ruta }) { a ->
                         FilaArchivo(a, a.ruta in marcados, { verArchivo(c, a.ruta, a.nombre) }) {
                             marcados = if (a.ruta in marcados) marcados - a.ruta else marcados + a.ruta
