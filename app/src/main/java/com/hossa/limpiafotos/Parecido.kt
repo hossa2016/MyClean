@@ -87,13 +87,21 @@ object Parecido {
     fun agrupar(huellas: List<Huella>, seguir: () -> Boolean = { true }): List<List<Long>> {
         // Las imágenes casi lisas se confunden todas entre sí: se descartan.
         val orden = huellas.filter { it.contraste >= MIN_CONTRASTE }.sortedBy { it.momento }
-        val usada = BooleanArray(orden.size)
+        val n = orden.size
+        // En arreglos sencillos y mirando primero los bits: son millones de comparaciones.
+        val bits = LongArray(n) { orden[it].bits }
+        val hora = LongArray(n) { orden[it].momento }
+        val usada = BooleanArray(n)
         val grupos = mutableListOf<List<Long>>()
-        for (i in orden.indices) {
+        for (i in 0 until n) {
             if (usada[i]) continue
-            if (!seguir()) return grupos
+            if (i and 63 == 0 && !seguir()) return grupos
+            val x = bits[i]
+            val limiteHora = hora[i] + UNA_HORA
             var grupo: MutableList<Long>? = null
-            for (j in i + 1 until orden.size) {
+            for (j in i + 1 until n) {
+                val distintos = java.lang.Long.bitCount(x xor bits[j])
+                if (distintos > MAX_BITS_MISMO_RATO || (distintos > MAX_BITS_OTRO_DIA && hora[j] > limiteHora)) continue
                 if (!usada[j] && seParecen(orden[i], orden[j])) {
                     usada[j] = true
                     val g = grupo ?: mutableListOf(orden[i].id).also { grupo = it }

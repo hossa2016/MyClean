@@ -323,7 +323,7 @@ fun SinUsar(volver: () -> Unit) {
             !acceso -> PedirAccesoUso(relleno)
             lista == null -> Vacio(relleno, "Revisando tus apps…")
             lista.isEmpty() -> Vacio(relleno, "Has usado todas tus apps en los últimos 30 días")
-            else -> LazyColumn(Modifier.fillMaxSize().padding(relleno), contentPadding = PaddingValues(16.dp)) {
+            else -> LazyColumn(Modifier.fillMaxSize().padding(relleno.soloArriba()), contentPadding = relleno.alFondo(16.dp, 16.dp)) {
                 item {
                     Text(
                         "${lista.size} apps · ${peso(lista.sumOf { it.peso })}",
@@ -389,7 +389,7 @@ fun Comprimir(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
                             elegidos = emptySet()
                             modelo.comprimir(marcados, calidad)
                         },
-                        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+                        modifier = Modifier.fillMaxWidth().veloAbajo().navigationBarsPadding().padding(16.dp),
                     ) {
                         Text("Comprimir ${marcados.size} · ahorra ~${peso(marcados.sumOf { it.peso - k.estimar(it, calidad) })}")
                     }
@@ -413,7 +413,7 @@ fun Comprimir(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
                 TextButton(onClick = { k.cancelar() }) { Text("Cancelar") }
             }
             hechos.isNotEmpty() -> Resultados(modelo, hechos, relleno, ejecutar)
-            else -> LazyColumn(Modifier.fillMaxSize().padding(relleno), contentPadding = PaddingValues(16.dp)) {
+            else -> LazyColumn(Modifier.fillMaxSize().padding(relleno.soloArriba()), contentPadding = relleno.alFondo(16.dp, 16.dp)) {
                 item {
                     Apagado(
                         "Crea una copia más liviana y conserva la fecha. El original no se toca hasta que tú lo " +
@@ -489,33 +489,21 @@ private fun Resultados(
     }
 }
 
-// ---------- Historial ----------
+// ---------- Lo liberado ----------
 
 @Composable
-fun Historial(modelo: Modelo) {
-    val meses = remember(modelo.historialMeses) {
-        (5 downTo 0).map { YearMonth.now().minusMonths(it.toLong()) }
-    }
-    val total = modelo.historialMeses.values.sum()
-    Marco("Historial", { modelo.pantalla = Pantalla.Inicio }) { relleno ->
-        Column(Modifier.fillMaxSize().padding(relleno).padding(16.dp)) {
-            Column(Modifier.fillMaxWidth().cristal().padding(18.dp)) {
-                Apagado("Has liberado en total")
-                Text(peso(total), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(18.dp))
-                Barras(
-                    meses.map { m ->
-                        val v = modelo.historialMeses[m.toString()] ?: 0L
-                        Barra(
-                            m.month.getDisplayName(TextStyle.SHORT, Locale("es")).trimEnd('.'),
-                            v, if (v > 0) peso(v) else "",
-                        )
-                    },
-                    null, 200.dp, MaterialTheme.colorScheme.primary, null,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Apagado("Cuenta lo que borras para siempre desde esta app. Las apps que desinstalas no se suman.")
-        }
+fun Liberado(modelo: Modelo) {
+    val meses = remember(modelo.historialMeses) { (5 downTo 0).map { YearMonth.now().minusMonths(it.toLong()) } }
+    Column(Modifier.fillMaxWidth().cristal().padding(18.dp)) {
+        Apagado("Has liberado con Iris")
+        Text(peso(modelo.historialMeses.values.sum()), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(14.dp))
+        Barras(
+            meses.map { m ->
+                val v = modelo.historialMeses[m.toString()] ?: 0L
+                Barra(m.month.getDisplayName(TextStyle.SHORT, Locale("es")).trimEnd('.'), v, if (v > 0) peso(v) else "")
+            },
+            null, 130.dp, MaterialTheme.colorScheme.primary, null,
+        )
     }
 }

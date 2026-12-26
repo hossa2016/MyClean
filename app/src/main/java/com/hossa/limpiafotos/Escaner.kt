@@ -290,9 +290,17 @@ fun Escaner(modelo: Modelo) {
     var luz by remember { mutableStateOf(false) }
     DisposableEffect(permiso) {
         val hilo = Executors.newSingleThreadExecutor()
+        val ultimo = longArrayOf(0)
         if (permiso) try {
             control.setImageAnalysisAnalyzer(hilo, ImageAnalysis.Analyzer { i ->
-                i.use { if (buscando) leerCodigo(it)?.let { x -> c.mainExecutor.execute { encontrado(x) } } }
+                i.use {
+                    // Cinco veces por segundo bastan y no calientan el teléfono.
+                    val ya = System.nanoTime()
+                    if (buscando && ya - ultimo[0] > 200_000_000) {
+                        ultimo[0] = ya
+                        leerCodigo(it)?.let { x -> c.mainExecutor.execute { encontrado(x) } }
+                    }
+                }
             })
             control.bindToLifecycle(dueno)
         } catch (e: Exception) {

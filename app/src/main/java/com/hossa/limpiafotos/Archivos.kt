@@ -149,7 +149,11 @@ fun Archivos(
         vuelta++
     }
     LaunchedEffect(acceso, vuelta) {
-        if (acceso) {
+        val antes = todos
+        if (acceso && antes != null) {
+            // Al volver de abrir un archivo basta con ver cuáles siguen ahí.
+            todos = withContext(Dispatchers.IO) { antes.filter { File(it.ruta).exists() } }
+        } else if (acceso) {
             val r = withContext(Dispatchers.IO) { 
                 if (fuente == Fuente.WhatsApp) BuscaArchivos.deWhatsApp(raices(c)) { isActive }
                 else BuscaArchivos.buscar(raices(c)) { isActive }
@@ -179,7 +183,9 @@ fun Archivos(
             val fallaron = tirar(lote)
             borrando = false
             if (fallaron > 0) Toast.makeText(c, "$fallaron no se pudieron mover", Toast.LENGTH_LONG).show()
-            vuelta++
+            // Se quitan de la lista los que ya no están, sin recorrer otra vez todo el teléfono.
+            todos = withContext(Dispatchers.IO) { todos?.filter { File(it.ruta).exists() } }
+            marcados = emptySet()
         }
     }
 
@@ -206,7 +212,7 @@ fun Archivos(
         if (!acceso) {
             PedirAccesoTotal(relleno)
         } else {
-            Column(Modifier.fillMaxSize().padding(relleno)) {
+            Column(Modifier.fillMaxSize().padding(relleno.soloArriba())) {
                 Row(
                     Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -227,7 +233,7 @@ fun Archivos(
                     Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 16.dp)) {
+                LazyColumn(Modifier.weight(1f), contentPadding = relleno.alFondo()) {
                     items(lista, key = { it.ruta }) { a ->
                         FilaArchivo(a, a.ruta in marcados, { verArchivo(c, a.ruta, a.nombre) }) {
                             marcados = if (a.ruta in marcados) marcados - a.ruta else marcados + a.ruta
@@ -282,7 +288,7 @@ fun ArchivosTirados(modelo: Modelo, arriba: @Composable () -> Unit) {
             }
         },
     ) { relleno ->
-        Column(Modifier.fillMaxSize().padding(relleno)) {
+        Column(Modifier.fillMaxSize().padding(relleno.soloArriba())) {
             arriba()
             if (todos.isEmpty()) Vacio(PaddingValues(0.dp), "No hay archivos aquí")
             else {
@@ -290,7 +296,7 @@ fun ArchivosTirados(modelo: Modelo, arriba: @Composable () -> Unit) {
                     "Siguen ocupando espacio. Se borran solos a los 30 días de estar aquí.",
                     Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                 )
-                LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+                LazyColumn(contentPadding = relleno.alFondo()) {
                     items(todos, key = { it.clave }) { e ->
                         val a = remember(e.clave) {
                             Archivo(

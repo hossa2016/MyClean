@@ -282,8 +282,8 @@ fun Bateria(volver: () -> Unit) {
             return@Marco
         }
         LazyColumn(
-            Modifier.fillMaxSize().padding(relleno),
-            contentPadding = PaddingValues(16.dp),
+            Modifier.fillMaxSize().padding(relleno.soloArriba()),
+            contentPadding = relleno.alFondo(16.dp, 16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item {

@@ -1,5 +1,6 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
@@ -97,10 +98,22 @@ fun BotonBorrar(texto: String, onClick: () -> Unit, modifier: Modifier = Modifie
         Text(texto, maxLines = 1)
     }
 
+/** Oscurece hacia abajo para que un botón se lea sobre la lista que pasa por detrás. */
+fun Modifier.veloAbajo(): Modifier = background(
+    Brush.verticalGradient(0f to Color.Transparent, .35f to Color.Black.copy(alpha = .80f), 1f to Color.Black.copy(alpha = .94f)),
+)
+
+/** Los márgenes de [this], pero solo el de abajo: para que una lista llegue hasta el borde. */
+@Composable
+fun PaddingValues.alFondo(lados: Dp = 0.dp, arriba: Dp = 0.dp): PaddingValues =
+    PaddingValues(start = lados, end = lados, top = arriba, bottom = calculateBottomPadding() + 12.dp)
+
+fun PaddingValues.soloArriba(): PaddingValues = PaddingValues(top = calculateTopPadding())
+
 /** Barra de abajo con lo elegido: la cantidad va en su propia línea para que nunca se corte. */
 @Composable
 fun BarraElegidas(cuantas: String, botones: @Composable RowScope.() -> Unit) = Column(
-    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+    Modifier.fillMaxWidth().veloAbajo().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 10.dp),
     verticalArrangement = Arrangement.spacedBy(8.dp),
 ) {
     Text(

@@ -1,5 +1,31 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.border
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedContent
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -43,189 +69,266 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.max
 
 @Composable
-fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit, posicion: LazyListState) {
-    val medios = modelo.medios
-    val capturas = remember(medios) { medios.filter { it.esCaptura }.sortedByDescending { it.momento } }
-    val videos = remember(medios) { medios.filter { it.esVideo }.sortedByDescending { it.peso } }
-    val porRevisar = remember(medios, modelo.conservadas, modelo.marcadas) { modelo.cola().size }
-    val avance = modelo.avance
-    val hoy = java.time.LocalDate.now()
-    val recuerdos = remember(medios, hoy) { recuerdos(medios, hoy, java.time.ZoneId.systemDefault()) }
-    val sobran = remember(modelo.duplicadas) { modelo.duplicadas.flatMap { it.drop(1) } }
-    fun ir(p: Pantalla): () -> Unit = { modelo.pantalla = p }
-
-    val pesoVideos = videos.total()
-    val pesoFotos = medios.total() - pesoVideos
-    val usado = modelo.espacioTotal - modelo.espacioLibre
-    val partes = listOf(
-        Parte("Fotos", pesoFotos, Tonos.fotos),
-        Parte("Videos", pesoVideos, Tonos.videos),
-        Parte("Apps y otros", max(0L, usado - pesoFotos - pesoVideos), Tonos.apps),
-    )
-
-    LazyColumn(
-        Modifier.fillMaxSize().safeDrawingPadding(),
-        state = posicion,
-        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(58.dp))
-                Text("Iris", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit, posiciones: List<LazyListState>) {
+    Box(Modifier.fillMaxSize()) {
+        AnimatedContent(
+            modelo.seccion,
+            transitionSpec = {
+                val lado = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                (fadeIn(tween(200)) + slideInHorizontally(tween(260)) { it / 6 * lado }) togetherWith
+                    (fadeOut(tween(120)) + slideOutHorizontally(tween(260)) { -it / 6 * lado })
+            },
+            label = "sección",
+        ) { s ->
+            // El contenido pasa por debajo de las barras; los márgenes van dentro de la lista.
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                state = posiciones[s.ordinal],
+                contentPadding = WindowInsets.safeDrawing.asPaddingValues().let {
+                    PaddingValues(18.dp, it.calculateTopPadding() + 12.dp, 18.dp, it.calculateBottomPadding() + 104.dp)
+                },
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                when (s) {
+                    Seccion.Limpiar -> limpiar(modelo, parcial, pedirAcceso)
+                    Seccion.Crear -> crear(modelo)
+                    Seccion.Telefono -> telefono(modelo)
+                }
             }
         }
-        item {
+        // La hora y la batería se leen aunque pase una foto clara por detrás.
+        Box(
+            Modifier.fillMaxWidth().height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 14.dp)
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .85f), Color.Transparent))),
+        )
+        BarraSecciones(modelo, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+@Composable
+private fun BarraSecciones(modelo: Modelo, modifier: Modifier) = Box(
+    modifier.fillMaxWidth()
+        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .88f))))
+        .navigationBarsPadding().padding(start = 18.dp, end = 18.dp, top = 26.dp, bottom = 10.dp),
+) {
+    Row(
+        Modifier.fillMaxWidth().clip(CircleShape).background(Color(0xF0101715)).cristal(CircleShape).padding(6.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        for ((s, icono, nombre) in listOf(
+            Triple(Seccion.Limpiar, Iconos.magia, "Limpiar"), Triple(Seccion.Crear, Iconos.lapiz, "Crear"),
+            Triple(Seccion.Telefono, Iconos.telefono, "Teléfono"),
+        )) {
+            val si = modelo.seccion == s
+            val fuerza by animateFloatAsState(if (si) 1f else 0f, tween(220), label = "sección")
+            val color = if (si) sobreMenta else MaterialTheme.colorScheme.onBackground
             Column(
-                Modifier.fillMaxWidth().cristal(MaterialTheme.shapes.extraLarge).padding(20.dp),
+                Modifier.weight(1f).clip(CircleShape)
+                    .drawBehind { drawRect(Brush.linearGradient(brillo()), alpha = fuerza) }
+                    .selectable(si, role = Role.Tab) { modelo.seccion = s }
+                    .padding(vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Anillo(partes, modelo.espacioTotal, Modifier.fillMaxWidth(0.74f)) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            peso(modelo.espacioLibre),
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
-                        Apagado("libres de ${peso(modelo.espacioTotal)}")
-                    }
-                }
-                Spacer(Modifier.height(18.dp))
-                Leyenda(partes)
-                if (avance != null) {
-                    Spacer(Modifier.height(18.dp))
-                    LinearProgressIndicator(progress = { avance }, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(6.dp))
-                    Apagado(
-                        if (avance < 0.2f) "Buscando copias exactas…"
-                        else "Comparando fotos… ${(avance * 100).toInt()} %",
+                Icon(icono, null, Modifier.size(24.dp), tint = color)
+                LetraContenida(1.1f) {
+                    Text(
+                        nombre, color = color, maxLines = 1, style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (si) FontWeight.Bold else FontWeight.Medium,
                     )
                 }
             }
         }
-        item {
-            Button(onClick = {
-                modelo.empezarGuia()
-                modelo.pantalla = Pantalla.Guiada
-            }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Iconos.magia, null, Modifier.size(24.dp))
-                Text("Limpieza guiada")
-            }
+    }
+}
+
+private fun LazyListScope.limpiar(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit) {
+    fun ir(p: Pantalla): () -> Unit = { modelo.pantalla = p }
+    item(key = "titulo") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(58.dp))
+            Text("Iris", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         }
-        if (parcial) item {
-            Column(Modifier.fillMaxWidth().cristal().padding(16.dp)) {
-                Text("Solo diste acceso a una parte de tus fotos o videos.")
-                TextButton(onClick = pedirAcceso) { Text("Cambiar permiso") }
-            }
-        }
-        item {
-            Par(
-                { m -> Tarjeta("Copias exactas", cuenta(sobran, "de sobra", avance), sobran.firstOrNull(), m, ir(Pantalla.Duplicadas)) },
-                { m ->
-                    Tarjeta(
-                        "Parecidas",
-                        when {
-                            modelo.parecidas.isNotEmpty() -> "${modelo.parecidas.size} grupos"
-                            avance != null -> "Analizando…"
-                            else -> "Nada por aquí"
-                        },
-                        modelo.parecidas.firstOrNull()?.first(), m, ir(Pantalla.Parecidas),
+    }
+    item(key = "anillo") {
+        val r = modelo.resumen
+        val usado = modelo.espacioTotal - modelo.espacioLibre
+        val partes = listOf(
+            Parte("Fotos", r.pesoFotos, Tonos.fotos),
+            Parte("Videos", r.pesoVideos, Tonos.videos),
+            Parte("Apps y otros", max(0L, usado - r.pesoFotos - r.pesoVideos), Tonos.apps),
+        )
+        Column(
+            Modifier.fillMaxWidth().cristal(MaterialTheme.shapes.extraLarge).padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Anillo(partes, modelo.espacioTotal, Modifier.fillMaxWidth(0.70f)) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        peso(modelo.espacioLibre), style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold, maxLines = 1,
                     )
-                },
-            )
-        }
-        item {
-            Par(
-                { m -> Tarjeta("Videos", cuenta(videos, "", null), videos.firstOrNull(), m, ir(Pantalla.Videos)) },
-                { m -> Tarjeta("Capturas", cuenta(capturas, "", null), capturas.firstOrNull(), m, ir(Pantalla.Capturas)) },
-            )
-        }
-        item {
-            Par(
-                { m ->
-                    Tarjeta(
-                        "Borrosas", cuenta(modelo.borrosas, "", avance), modelo.borrosas.firstOrNull(), m,
-                        ir(Pantalla.Borrosas),
-                    )
-                },
-                { m ->
-                    Tarjeta(
-                        "Deslizar", "$porRevisar por revisar",
-                        remember(medios) { medios.firstOrNull { !it.esVideo && !it.esCaptura } }, m,
-                        ir(Pantalla.Deslizar),
-                    )
-                },
-            )
-        }
-        item {
-            Tarjeta(
-                "Editar fotos", "Mejorar con un toque, filtros, recortar, texto y más",
-                remember(medios) { medios.filter { !it.esVideo && !it.esCaptura }.maxByOrNull { it.momento } },
-                Modifier.fillMaxWidth().height(148.dp), ir(Pantalla.Editar),
-            )
-        }
-        if (recuerdos.isNotEmpty()) item {
-            val (ano, lista) = recuerdos.first()
-            Tarjeta(
-                "Un día como hoy", haceAnos(ano, hoy) + " · ${recuerdos.sumOf { it.second.size }} recuerdos",
-                lista.firstOrNull { !it.esVideo } ?: lista.first(), Modifier.fillMaxWidth().height(148.dp), ir(Pantalla.Recuerdos),
-            )
-        }
-        item {
-            Grupo("Crear") {
-                Fila("Escáner", "Códigos QR de menús y documentos a PDF", ir(Pantalla.Escaner))
-                Fila("Collage", "Une de 2 a 6 fotos", ir(Pantalla.Collage))
-                Fila("Fotos a PDF", "Recibos y documentos en un archivo", ir(Pantalla.Pdf))
-                Fila("Recortar video", "Quita partes o saca una foto", ir(Pantalla.Cortar))
-                Fila("Carpeta privada", "Fotos cifradas, con tu huella", ir(Pantalla.Privada), ultima = true)
+                    Apagado("libres de ${peso(modelo.espacioTotal)}")
+                }
             }
+            Spacer(Modifier.height(18.dp))
+            Leyenda(partes)
+            Avance(modelo)
         }
-        item {
-            Grupo("Liberar espacio") {
-                Fila("Comprimir videos", "Pesan menos sin borrarlos", ir(Pantalla.Comprimir))
-                Fila("WhatsApp", "Fotos, videos, audios y stickers", ir(Pantalla.WhatsApp))
-                Fila("Apps sin usar", "Las que no abres hace 30 días", ir(Pantalla.SinUsar))
-                Fila("Archivos pesados", "Del más pesado al más liviano", ir(Pantalla.Archivos))
-                Fila(
-                    "Papelera",
-                    (modelo.papelera.size + modelo.archivosTirados.size).let { n ->
-                        if (n == 0) "Nada por aquí"
-                        else "$n · ${peso(modelo.papelera.total() + modelo.archivosTirados.sumOf { it.peso })}"
-                    },
-                    ir(Pantalla.Papelera), ultima = true,
-                )
+    }
+    item(key = "guiada") {
+        Button(onClick = {
+            modelo.empezarGuia()
+            modelo.pantalla = Pantalla.Guiada
+        }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Iconos.magia, null, Modifier.size(24.dp))
+            Text("Limpieza guiada")
+        }
+    }
+    if (parcial) item(key = "parcial") {
+        Column(Modifier.fillMaxWidth().cristal().padding(16.dp)) {
+            Text("Solo diste acceso a una parte de tus fotos o videos.")
+            TextButton(onClick = pedirAcceso) { Text("Cambiar permiso") }
+        }
+    }
+    item(key = "papelera") {
+        val n = modelo.papelera.size + modelo.archivosTirados.size
+        if (n > 0) Column(Modifier.fillMaxWidth().cristal()) {
+            Fila(
+                Iconos.basura, MaterialTheme.colorScheme.error, "Papelera",
+                "${peso(modelo.papelera.total() + modelo.archivosTirados.sumOf { it.peso })} por liberar",
+                ir(Pantalla.Papelera), ultima = true,
+            )
+        }
+    }
+    item(key = "tarjetas") {
+        val r = modelo.resumen
+        val analizando = modelo.avance != null
+        val sobran = remember(modelo.duplicadas) { modelo.duplicadas.flatMap { it.drop(1) } }
+        val porRevisar = remember(modelo.medios, modelo.conservadas, modelo.marcadas) { modelo.porRevisar() }
+        // Solo sale lo que tiene algo: una tarjeta vacía estorba.
+        val tarjetas = listOfNotNull(
+            if (sobran.isEmpty()) null else Quinteto("Copias", cuenta(sobran), sobran.first(), Pantalla.Duplicadas),
+            if (modelo.parecidas.isEmpty()) null else Quinteto(
+                "Parecidas", if (modelo.parecidas.size == 1) "1 grupo" else "${modelo.parecidas.size} grupos",
+                modelo.parecidas.first().first(), Pantalla.Parecidas,
+            ),
+            if (r.videos.isEmpty()) null else Quinteto("Videos", cuenta(r.videos), r.videos.first(), Pantalla.Videos),
+            if (r.capturas.isEmpty()) null else Quinteto("Capturas", cuenta(r.capturas), r.capturas.first(), Pantalla.Capturas),
+            if (modelo.borrosas.isEmpty()) null else Quinteto(
+                "Borrosas", cuenta(modelo.borrosas), modelo.borrosas.first(), Pantalla.Borrosas,
+            ),
+            if (porRevisar == 0) null else Quinteto("Deslizar", "$porRevisar por revisar", r.ultima, Pantalla.Deslizar),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            tarjetas.chunked(2).forEach { par ->
+                Row(Modifier.fillMaxWidth().height(148.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    par.forEach { Tarjeta(it.titulo, it.texto, it.foto, Modifier.weight(1f).fillMaxHeight(), ir(it.a)) }
+                }
             }
+            if (analizando && sobran.isEmpty() && modelo.parecidas.isEmpty()) Apagado("Las copias y las parecidas salen aquí al terminar.")
         }
-        item {
-            Grupo("Entender el teléfono") {
-                Fila("Mapa de espacio", "Qué carpeta ocupa más", ir(Pantalla.Mapa))
-                Fila("Batería y datos", "Uso de cada app por día", ir(Pantalla.Bateria))
-                Fila("Historial", "Lo que has liberado cada mes", ir(Pantalla.Historial))
-                Aviso(modelo)
+    }
+    item(key = "mas") {
+        Grupo("Más espacio") {
+            Fila(Iconos.chat, Tonos.fotos, "WhatsApp", "Fotos, videos, audios y stickers", ir(Pantalla.WhatsApp))
+            Fila(Iconos.comprimir, Tonos.videos, "Comprimir videos", "Pesan menos sin borrarlos", ir(Pantalla.Comprimir))
+            Fila(Iconos.carpeta, Tonos.apps, "Archivos pesados", "Del más pesado al más liviano", ir(Pantalla.Archivos))
+            Fila(
+                Iconos.apps, Tonos.fotos, "Apps sin usar", "Las que no abres hace 30 días", ir(Pantalla.SinUsar),
+                ultima = modelo.papelera.size + modelo.archivosTirados.size > 0,
+            )
+            if (modelo.papelera.size + modelo.archivosTirados.size == 0) {
+                Fila(Iconos.basura, Tonos.videos, "Papelera", "Vacía", ir(Pantalla.Papelera), ultima = true)
             }
-        }
-        item {
-            TextButton(onClick = { modelo.analizar() }, enabled = avance == null) { Text("Analizar de nuevo") }
         }
     }
 }
 
+private class Quinteto(val titulo: String, val texto: String, val foto: Medio?, val a: Pantalla)
+
+/** Aparte, para que cada paso del análisis no redibuje el resto del inicio. */
 @Composable
-private fun cuenta(lista: List<Medio>, extra: String, avance: Float?): String = when {
-    lista.isNotEmpty() -> listOf("${lista.size}", extra, "· ${peso(lista.total())}")
-        .filter { it.isNotEmpty() }.joinToString(" ")
-    avance != null -> "Analizando…"
-    else -> "Nada por aquí"
+private fun Avance(modelo: Modelo) {
+    val avance = modelo.avance ?: return
+    Spacer(Modifier.height(18.dp))
+    LinearProgressIndicator(progress = { avance }, modifier = Modifier.fillMaxWidth())
+    Spacer(Modifier.height(6.dp))
+    Apagado(
+        if (avance < 0.2f) "Buscando copias exactas…"
+        else "Comparando fotos… ${(avance * 100).toInt()} %" +
+            (modelo.faltaMinutos.let { if (it > 1) " · faltan unos $it min" else "" }),
+    )
 }
 
 @Composable
-private fun Par(a: @Composable (Modifier) -> Unit, b: @Composable (Modifier) -> Unit) {
-    Row(Modifier.fillMaxWidth().height(148.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        a(Modifier.weight(1f).fillMaxHeight())
-        b(Modifier.weight(1f).fillMaxHeight())
+private fun Titulo(texto: String) = Text(
+    texto, Modifier.padding(vertical = 10.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+)
+
+private fun LazyListScope.crear(modelo: Modelo) {
+    fun ir(p: Pantalla): () -> Unit = { modelo.pantalla = p }
+    item(key = "titulo") { Titulo("Crear") }
+    item(key = "editar") {
+        Tarjeta(
+            "Editar fotos", "Mejorar con un toque, filtros, recortar, texto y más", modelo.resumen.ultima,
+            Modifier.fillMaxWidth().height(220.dp), ir(Pantalla.Editar),
+        )
+    }
+    item(key = "herramientas") {
+        Grupo("Herramientas") {
+            Fila(Iconos.qr, Tonos.fotos, "Escáner", "Códigos QR de menús y documentos", ir(Pantalla.Escaner))
+            Fila(Iconos.documento, Tonos.videos, "Fotos a PDF", "Recibos y documentos en un archivo", ir(Pantalla.Pdf))
+            Fila(Iconos.rejilla, Tonos.apps, "Collage", "Une de 2 a 6 fotos", ir(Pantalla.Collage))
+            Fila(Iconos.tijeras, Tonos.fotos, "Recortar video", "Quita partes o saca una foto", ir(Pantalla.Cortar), ultima = true)
+        }
+    }
+    val recuerdos = modelo.resumen.recuerdos
+    if (recuerdos.isNotEmpty()) item(key = "recuerdos") {
+        val (ano, lista) = recuerdos.first()
+        val n = recuerdos.sumOf { it.second.size }
+        Tarjeta(
+            "Un día como hoy", haceAnos(ano, java.time.LocalDate.now()) + if (n == 1) " · 1 recuerdo" else " · $n recuerdos",
+            lista.firstOrNull { !it.esVideo } ?: lista.first(), Modifier.fillMaxWidth().height(180.dp), ir(Pantalla.Recuerdos),
+        )
     }
 }
+
+private fun LazyListScope.telefono(modelo: Modelo) {
+    fun ir(p: Pantalla): () -> Unit = { modelo.pantalla = p }
+    item(key = "titulo") { Titulo("Teléfono") }
+    item(key = "privada") {
+        Column(Modifier.fillMaxWidth().cristal()) {
+            Fila(Iconos.candado, Tonos.fotos, "Carpeta privada", "Fotos cifradas, con tu huella", ir(Pantalla.Privada), ultima = true)
+        }
+    }
+    item(key = "liberado") { if (modelo.historialMeses.isNotEmpty()) Liberado(modelo) }
+    item(key = "entender") {
+        Grupo("Entender el teléfono") {
+            Fila(Iconos.mapa, Tonos.apps, "Mapa de espacio", "Qué carpeta ocupa más", ir(Pantalla.Mapa))
+            Fila(Iconos.bateria, Tonos.videos, "Batería y datos", "Uso de cada app por día", ir(Pantalla.Bateria), ultima = true)
+        }
+    }
+    item(key = "ajustes") {
+        Grupo("Ajustes") {
+            Aviso(modelo)
+            Raya()
+            Fila(
+                Iconos.comparar, Tonos.fotos, "Analizar de nuevo",
+                if (modelo.avance != null) "Analizando…" else "Vuelve a buscar copias y parecidas",
+                { if (modelo.avance == null) modelo.analizar() }, ultima = true,
+            )
+        }
+    }
+    item(key = "version") {
+        val c = LocalContext.current
+        val v = remember { c.packageManager.getPackageInfo(c.packageName, 0).versionName }
+        Apagado("Iris $v · Sin permiso de internet", Modifier.padding(6.dp))
+    }
+}
+
+@Composable
+private fun cuenta(lista: List<Medio>): String = "${lista.size} · ${peso(remember(lista) { lista.total() })}"
 
 @Composable
 private fun Tarjeta(titulo: String, texto: String, fondo: Medio?, modifier: Modifier, abrir: () -> Unit) {
@@ -268,11 +371,14 @@ private fun Raya() = HorizontalDivider(
 )
 
 @Composable
-private fun Fila(titulo: String, texto: String, abrir: () -> Unit, ultima: Boolean = false) {
+private fun Fila(
+    icono: ImageVector, tono: Color, titulo: String, texto: String, abrir: () -> Unit, ultima: Boolean = false,
+) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = abrir).padding(horizontal = 18.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().clickable(onClick = abrir).padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        Ficha(icono, tono)
         Column(Modifier.weight(1f)) {
             Text(titulo, fontWeight = FontWeight.SemiBold)
             Apagado(texto)
@@ -286,6 +392,14 @@ private fun Fila(titulo: String, texto: String, abrir: () -> Unit, ultima: Boole
 }
 
 @Composable
+private fun Ficha(icono: ImageVector, tono: Color) = Box(
+    Modifier.size(44.dp).background(
+        Brush.linearGradient(listOf(tono.copy(alpha = .38f), tono.copy(alpha = .14f))), RoundedCornerShape(14.dp),
+    ).border(1.dp, tono.copy(alpha = .45f), RoundedCornerShape(14.dp)),
+    contentAlignment = Alignment.Center,
+) { Icon(icono, null, Modifier.size(24.dp), tint = lerp(tono, Color.White, .55f)) }
+
+@Composable
 private fun Aviso(modelo: Modelo) {
     val permiso = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { si ->
         if (si) modelo.cambiarRecordatorio(true)
@@ -297,9 +411,10 @@ private fun Aviso(modelo: Modelo) {
     }
     Row(
         Modifier.fillMaxWidth().clickable { cambiar(!modelo.recordar) }
-            .padding(horizontal = 18.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        Ficha(Iconos.campana, Tonos.videos)
         Column(Modifier.weight(1f)) {
             Text("Recordatorio semanal", fontWeight = FontWeight.SemiBold)
             Apagado("Solo si hay más de 300 MB por limpiar")

@@ -393,9 +393,16 @@ class RecorridoTest {
             d.click(d.displayWidth / 2, d.displayHeight / 2)
             Thread.sleep(800)
         }
-        paso("historial") {
-            ir(Pantalla.Historial)
-            foto("50_historial")
+        paso("secciones") {
+            ir(Pantalla.Inicio)
+            tocar("Crear")
+            foto("50_crear")
+            tocar("Teléfono")
+            foto("51_telefono")
+            d.swipe(d.displayWidth / 2, d.displayHeight * 7 / 10, d.displayWidth / 2, d.displayHeight * 2 / 10, 20)
+            foto("52_telefono_fondo")
+            tocar("Limpiar")
+            anotar("abre sin volver a comparar: ${enModelo { it.avance == null }}; guardado: ${File(c.filesDir, "analisis.txt").length()} bytes")
         }
         paso("privada") {
             d.executeShellCommand("locksettings set-pin 1234")

@@ -1,5 +1,14 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -128,7 +137,7 @@ fun Aplicacion(
 ) {
     val contexto = LocalContext.current
     var ampliada by remember { mutableStateOf<Medio?>(null) }
-    val posicion = rememberLazyListState()
+    val posiciones = List(Seccion.entries.size) { rememberLazyListState() }
 
     LaunchedEffect(modelo.mensaje) {
         modelo.mensaje?.let {
@@ -146,42 +155,80 @@ fun Aplicacion(
         onDispose { vista.keepScreenOn = false }
     }
 
-    modelo.editando?.let { m ->
-        Editor(m, alGuardar = modelo::recargar) { modelo.editando = null }
-        return
-    }
-    modelo.cortandoVideo?.let { m ->
-        CortarVideo(modelo, m) { modelo.cortandoVideo = null }
-        return
+    BackHandler(
+        enabled = modelo.editando == null && modelo.cortandoVideo == null &&
+            (modelo.pantalla != Pantalla.Inicio || modelo.seccion != Seccion.Limpiar),
+    ) { if (modelo.pantalla != Pantalla.Inicio) modelo.atras() else modelo.seccion = Seccion.Limpiar }
+
+    val destino = Destino(modelo.pantalla, modelo.editando, modelo.cortandoVideo)
+    AnimatedContent(
+        destino,
+        transitionSpec = {
+            // Entrar acerca la pantalla nueva; volver al inicio la aleja.
+            val entra = targetState.hondo >= initialState.hondo
+            (fadeIn(tween(220, 60)) + scaleIn(tween(280), if (entra) .94f else 1.04f)) togetherWith
+                (fadeOut(tween(120)) + scaleOut(tween(280), if (entra) 1.04f else .94f))
+        },
+        label = "pantalla",
+    ) { x ->
+        when {
+            x.editando != null -> Editor(x.editando, alGuardar = modelo::recargar) { modelo.editando = null }
+            x.cortando != null -> CortarVideo(modelo, x.cortando) { modelo.cortandoVideo = null }
+            else -> Contenido(x.pantalla, modelo, parcial, pedirAcceso, ejecutar, esconder, posiciones) { ampliada = it }
+        }
     }
 
-    BackHandler(enabled = modelo.pantalla != Pantalla.Inicio) { modelo.atras() }
+    ampliada?.let { m ->
+        val editar = {
+            ampliada = null
+            if (m.esVideo) modelo.cortandoVideo = m else modelo.editando = m
+        }
+        Ampliada(m, if (modelo.pantalla == Pantalla.Papelera) null else editar) { ampliada = null }
+    }
+    modelo.liberado?.let { b ->
+        BackHandler { modelo.liberado = null }
+        Celebracion(b) { modelo.liberado = null }
+    }
+}
 
-    when (val p = modelo.pantalla) {
-        Pantalla.Inicio -> Inicio(modelo, parcial, pedirAcceso, posicion)
+private data class Destino(val pantalla: Pantalla, val editando: Medio?, val cortando: Medio?) {
+    val hondo get() = if (editando != null || cortando != null) 2 else if (pantalla != Pantalla.Inicio) 1 else 0
+}
+
+@Composable
+private fun Contenido(
+    p: Pantalla,
+    modelo: Modelo,
+    parcial: Boolean,
+    pedirAcceso: () -> Unit,
+    ejecutar: (Pantalla, Accion) -> Unit,
+    esconder: (List<Medio>) -> Unit,
+    posiciones: List<LazyListState>,
+    ampliar: (Medio) -> Unit,
+) {
+    when (p) {
+        Pantalla.Inicio -> Inicio(modelo, parcial, pedirAcceso, posiciones)
         Pantalla.Duplicadas -> Grupos(
             modelo, p, "Copias", modelo.duplicadas,
             "Son el mismo archivo repetido. Ya está marcado lo que sobra; la de la estrella se queda.",
             ejecutar,
-        ) { ampliada = it }
+        ) { ampliar(it) }
         Pantalla.Parecidas -> Grupos(
             modelo, p, "Parecidas", modelo.parecidas,
             "La estrella es la de mejor resolución. Mantén presionada una foto para verla grande.",
             ejecutar,
-        ) { ampliada = it }
+        ) { ampliar(it) }
         Pantalla.Borrosas -> Cuadricula(
             modelo, p, "Borrosas", modelo.borrosas,
             "De la más borrosa a la menos. Puede equivocarse: mira antes de borrar. ", ejecutar,
-        ) { ampliada = it }
+        ) { ampliar(it) }
         Pantalla.Capturas -> {
             val lista = remember(modelo.medios) { modelo.medios.filter { it.esCaptura } }
-            Cuadricula(modelo, p, "Capturas", lista, "", ejecutar) {
-                ampliada = it
-            }
+            Cuadricula(modelo, p, "Capturas", lista, "", ejecutar) { ampliar(it) }
         }
         Pantalla.Videos -> {
             val lista = remember(modelo.medios) { modelo.medios.filter { it.esVideo } }
-            Cuadricula(modelo, p, "Videos", lista, "", ejecutar) { ampliada = it }
+            Cuadricula(modelo, p, "Videos", lista, "", ejecutar) { ampliar(it) }
         }
         Pantalla.Papelera -> {
             var archivos by remember { mutableStateOf(false) }
@@ -195,11 +242,11 @@ fun Aplicacion(
             else Cuadricula(
                 modelo, p, "Papelera", modelo.papelera,
                 "Esto sigue ocupando espacio hasta que lo borres. ", ejecutar, cambiar,
-            ) { ampliada = it }
+            ) { ampliar(it) }
         }
-        Pantalla.Guiada -> Guiada(modelo, ejecutar) { ampliada = it }
+        Pantalla.Guiada -> Guiada(modelo, ejecutar) { ampliar(it) }
         Pantalla.Escaner -> Escaner(modelo)
-        Pantalla.Recuerdos -> Recuerdos(modelo) { ampliada = it }
+        Pantalla.Recuerdos -> Recuerdos(modelo) { ampliar(it) }
         Pantalla.Deslizar -> Deslizar(modelo, ejecutar)
         Pantalla.Collage -> Collage(modelo)
         Pantalla.Pdf -> FotosAPdf(modelo)
@@ -209,7 +256,6 @@ fun Aplicacion(
         Pantalla.Comprimir -> Comprimir(modelo, ejecutar)
         Pantalla.Mapa -> Mapa { modelo.atras() }
         Pantalla.SinUsar -> SinUsar { modelo.atras() }
-        Pantalla.Historial -> Historial(modelo)
         Pantalla.WhatsApp -> Archivos(
             Fuente.WhatsApp, modelo.criterio(p), { modelo.ordenarPor(p, it) }, modelo::tirar,
         ) { modelo.atras() }
@@ -218,18 +264,6 @@ fun Aplicacion(
             modelo.criterio(p), { modelo.ordenarPor(p, it) }, modelo::tirar,
         ) { modelo.atras() }
         Pantalla.Bateria -> Bateria { modelo.atras() }
-    }
-
-    ampliada?.let { m ->
-        val editar = {
-            ampliada = null
-            if (m.esVideo) modelo.cortandoVideo = m else modelo.editando = m
-        }
-        Ampliada(m, if (modelo.pantalla == Pantalla.Papelera) null else editar) { ampliada = null }
-    }
-    modelo.liberado?.let { b ->
-        BackHandler { modelo.liberado = null }
-        Celebracion(b) { modelo.liberado = null }
     }
 }
 
@@ -361,7 +395,7 @@ private fun Cuadricula(
                 Vacio(PaddingValues(0.dp), "No hay nada aquí")
             }
         } else {
-            Column(Modifier.fillMaxSize().padding(relleno)) {
+            Column(Modifier.fillMaxSize().padding(relleno.soloArriba())) {
                 arriba()
                 Text(
                     "${ayuda}Toca para marcar, mantén presionado para ver.",
@@ -372,7 +406,7 @@ private fun Cuadricula(
                 Ordenar(criterio, opciones) { modelo.ordenarPor(p, it) }
                 LazyVerticalGrid(
                     GridCells.Adaptive(110.dp),
-                    contentPadding = PaddingValues(4.dp),
+                    contentPadding = relleno.alFondo(4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -424,8 +458,8 @@ private fun Grupos(
             Vacio(relleno, if (modelo.avance != null) "Todavía estoy analizando tus fotos" else "No encontré ninguna")
         } else {
             LazyColumn(
-                Modifier.fillMaxSize().padding(relleno),
-                contentPadding = PaddingValues(vertical = 8.dp),
+                Modifier.fillMaxSize().padding(relleno.soloArriba()),
+                contentPadding = relleno.alFondo(arriba = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 item {
@@ -581,9 +615,14 @@ private fun Ampliada(m: Medio, editar: (() -> Unit)?, cerrar: () -> Unit) {
 @Composable
 private fun Deslizar(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
     val p = Pantalla.Deslizar
-    val cola = remember(modelo.medios, modelo.conservadas, modelo.marcadas, modelo.orden) { modelo.cola() }
+    val todas = remember(modelo.medios, modelo.orden) { modelo.enOrden() }
+    val fuera = modelo.marcadasEn(p)
+    val cola = remember(todas, modelo.conservadas, fuera) {
+        todas.asSequence().filter { it.id !in modelo.conservadas && it.id !in fuera }.take(2).toList()
+    }
+    val faltan = remember(todas, modelo.conservadas, fuera) { modelo.porRevisar() }
     Marco(
-        "${cola.size} por revisar",
+        "$faltan por revisar",
         volver = modelo::atras,
         acciones = {
             BotonIcono(Iconos.deshacer, "Deshacer", { modelo.deshacer() }, enabled = modelo.historial.isNotEmpty())
@@ -673,9 +712,12 @@ private fun Tarjeta(m: Medio, ancho: Float, activa: Boolean, decidir: (Boolean) 
             .then(gesto),
     ) {
         Foto(m, 1080, Modifier.fillMaxSize(), ContentScale.Fit)
-        val x = corrida.value
-        if (abs(x) > ancho * 0.08f) {
-            val borra = x < 0
+        // Solo se redibuja al cambiar de lado, no en cada cuadro del arrastre.
+        val lado by remember(ancho) {
+            derivedStateOf { corrida.value.let { if (abs(it) <= ancho * 0.08f) 0 else if (it < 0) -1 else 1 } }
+        }
+        if (lado != 0) {
+            val borra = lado < 0
             Text(
                 if (borra) "Quitar" else "Conservar",
                 Modifier.align(if (borra) Alignment.TopEnd else Alignment.TopStart).padding(18.dp)

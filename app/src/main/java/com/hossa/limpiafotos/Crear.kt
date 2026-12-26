@@ -114,17 +114,17 @@ fun ElegirVarias(
             if (elegidas.size >= minimo) Surface(color = Color.Transparent) {
                 Button(
                     onClick = { listo(elegidas) },
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+                    modifier = Modifier.fillMaxWidth().veloAbajo().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 16.dp),
                 ) { Text("$boton (${elegidas.size})") }
             }
         },
     ) { relleno ->
         if (lista.isEmpty()) Vacio(relleno, "No hay nada para elegir")
-        else Column(Modifier.fillMaxSize().padding(relleno)) {
+        else Column(Modifier.fillMaxSize().padding(relleno.soloArriba())) {
             Apagado(ayuda, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
             LazyVerticalGrid(
                 GridCells.Adaptive(110.dp),
-                contentPadding = PaddingValues(6.dp),
+                contentPadding = relleno.alFondo(6.dp, 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {

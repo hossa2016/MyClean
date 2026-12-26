@@ -1,5 +1,6 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.foundation.selection.selectable
 import android.graphics.Bitmap
 import android.graphics.Matrix
@@ -301,7 +302,15 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
 
     Box(Modifier.fillMaxSize()) {
         // La propia foto, muy difuminada, ilumina el fondo.
-        val luz = vista
+        // Una versión diminuta, calculada una vez: difuminar la foto entera en cada cambio frena los controles.
+        val luz = remember(t, vista == null) {
+            vista?.asAndroidBitmap()?.let { b ->
+                val k = 64f / maxOf(b.width, b.height)
+                android.graphics.Bitmap.createScaledBitmap(
+                    b, maxOf(1, (b.width * k).toInt()), maxOf(1, (b.height * k).toInt()), true,
+                ).asImageBitmap()
+            }
+        }
         if (luz != null && Build.VERSION.SDK_INT >= 31) {
             Image(
                 luz, null,

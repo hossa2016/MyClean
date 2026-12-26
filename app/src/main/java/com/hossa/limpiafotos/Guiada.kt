@@ -63,8 +63,10 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
     val capturas = remember(modelo.medios) {
         modelo.medios.filter { it.esCaptura && it.momento < hace30 }.sortedBy { it.momento }
     }
-    val whatsapp by produceState<Long?>(null, modelo.medios) {
-        value = if (!Environment.isExternalStorageManager()) -1L
+    val enWhatsApp = modelo.pasoGuia == Paso.WhatsApp.ordinal
+    // Medirlo recorre muchas carpetas: solo cuando de verdad toca.
+    val whatsapp by produceState<Long?>(null, enWhatsApp) {
+        if (enWhatsApp) value = if (!Environment.isExternalStorageManager()) -1L
         else withContext(Dispatchers.IO) { BuscaArchivos.deWhatsApp(raices(c)) { isActive }.sumOf { it.peso } }
     }
     val tirado = modelo.papelera.total() + modelo.archivosTirados.sumOf { it.peso }
@@ -87,12 +89,13 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
     // El último paso con algo ya limpio no se salta, para que se vea que quedó listo.
     var visto by remember { mutableStateOf<Paso?>(null) }
     if (paso != null && !hay(paso) && visto != paso) {
-        LaunchedEffect(paso) { modelo.pasoGuia += 1 }
+        // Mientras se va de la pantalla ya no debe avanzar.
+        LaunchedEffect(paso) { if (modelo.pantalla == Pantalla.Guiada) modelo.pasoGuia += 1 }
         return
     }
     LaunchedEffect(paso) {
         visto = paso
-        if (paso == Paso.Capturas) modelo.marcarCapturasViejas(capturas)
+        if (paso == Paso.Capturas && modelo.pantalla == Pantalla.Guiada) modelo.marcarCapturasViejas(capturas)
     }
     val seguir = { modelo.pasoGuia += 1 }
     val salir = {

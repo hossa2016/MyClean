@@ -15,8 +15,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
@@ -25,8 +23,11 @@ import kotlinx.coroutines.withContext
 
 enum class Pantalla {
     Inicio, Duplicadas, Parecidas, Borrosas, Capturas, Videos, Deslizar, Comprimir,
-    Papelera, Editar, Collage, Pdf, Cortar, Privada, Guiada, Escaner, Recuerdos, Archivos, WhatsApp, Mapa, SinUsar, Bateria, Historial,
+    Papelera, Editar, Collage, Pdf, Cortar, Privada, Guiada, Escaner, Recuerdos, Archivos, WhatsApp, Mapa, SinUsar, Bateria,
 }
+
+/** Las tres partes del inicio. */
+enum class Seccion { Limpiar, Crear, Telefono }
 
 enum class Orden(val texto: String) {
     Recientes("Recientes"), Antiguas("Antiguas"), Pesadas("Pesadas"), Azar("Al azar")
@@ -44,6 +45,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     val compresor = Compresor.de(app)
 
     var pantalla by mutableStateOf(Pantalla.Inicio)
+    var seccion by mutableStateOf(Seccion.Limpiar)
     var editando by mutableStateOf<Medio?>(null)
     var cortandoVideo by mutableStateOf<Medio?>(null)
 
@@ -56,6 +58,9 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     var cargado by mutableStateOf(false)
         private set
     var medios by mutableStateOf<List<Medio>>(emptyList())
+        private set
+    /** Lo que muestra el inicio, ya contado y ordenado fuera del hilo de la pantalla. */
+    var resumen by mutableStateOf(Resumen())
         private set
     var papelera by mutableStateOf<List<Medio>>(emptyList())
         private set
@@ -70,6 +75,9 @@ class Modelo(app: Application) : AndroidViewModel(app) {
 
     /** null = no se está analizando; si no, avance de 0 a 1. */
     var avance by mutableStateOf<Float?>(null)
+        private set
+    /** Cálculo de lo que falta en un análisis largo; 0 = no vale la pena decirlo. */
+    var faltaMinutos by mutableStateOf(0)
         private set
     var analizado by mutableStateOf(false)
         private set
@@ -100,8 +108,9 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     // Modo deslizar
     var orden by mutableStateOf(Orden.Recientes)
     private val semilla = System.nanoTime()
+    private val libreta = Libreta(java.io.File(app.filesDir, "conservadas.txt"))
     var conservadas by mutableStateOf(
-        ajustes.getString("conservadas", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }.toSet(),
+        libreta.leer() + ajustes.getString("conservadas", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() },
     )
         private set
     var historial by mutableStateOf<List<Long>>(emptyList())
@@ -144,20 +153,48 @@ class Modelo(app: Application) : AndroidViewModel(app) {
 
     fun recargar() {
         viewModelScope.launch {
-            refrescar()
+            refrescar(siCambio = true)
+            if (!analizado) recuperarAnalisis()
             val hayNuevas = medios.any { it.id !in yaAnalizadas }
             if (avance == null && (!analizado || hayNuevas)) analizar()
         }
     }
 
-    private suspend fun refrescar() = turno.withLock {
+    private var firma: String? = null
+
+    /** Cambia con cualquier cambio de la galería. Con acceso parcial no sirve, y entonces es null. */
+    private fun firmaGaleria(): String? = try {
+        val c = getApplication<Application>()
+        val todo = if (android.os.Build.VERSION.SDK_INT >= 33) listOf(
+            android.Manifest.permission.READ_MEDIA_IMAGES, android.Manifest.permission.READ_MEDIA_VIDEO,
+        ) else listOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+        if (todo.any { c.checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }) null
+        else MediaStore.getExternalVolumeNames(c).sorted()
+            .joinToString { "$it:${MediaStore.getVersion(c, it)}:${MediaStore.getGeneration(c, it)}" } +
+            // Los recuerdos cambian con el día, y la papelera de archivos necesita su permiso.
+            java.time.LocalDate.now() + android.os.Environment.isExternalStorageManager()
+    } catch (e: Exception) {
+        null
+    }
+
+    /** [siCambio]: no vuelve a leer miles de fotos si la galería está igual que la última vez. */
+    private suspend fun refrescar(siCambio: Boolean = false) = turno.withLock {
         try {
-            val (vivos, borrados) = withContext(Dispatchers.IO) {
-                Biblioteca.leer(resolver) to Biblioteca.leer(resolver, papelera = true)
+            val nueva = withContext(Dispatchers.IO) { firmaGaleria() }
+            if (siCambio && cargado && nueva != null && nueva == firma) {
+                medirEspacio()
+                return@withLock
             }
+            val (vivos, borrados) = withContext(Dispatchers.IO) {
+                Biblioteca.leer(resolver) to Biblioteca.leer(resolver, papelera = true).sortedByDescending { it.peso }
+            }
+            firma = nueva
+            resumen = withContext(Dispatchers.Default) { Resumen.de(vivos) }
             medios = vivos
-            papelera = borrados.sortedByDescending { it.peso }
+            papelera = borrados
         } catch (e: SecurityException) {
+            firma = null
+            resumen = Resumen()
             medios = emptyList()
             papelera = emptyList()
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -175,6 +212,54 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         medirEspacio()
         podar()
         cargado = true
+    }
+
+    // ---------- Resultado guardado: al abrir no hay que comparar todo de nuevo ----------
+
+    private val archivoAnalisis = java.io.File(app.filesDir, "analisis.txt")
+
+    private suspend fun recuperarAnalisis() {
+        val vivos = medios
+        if (vivos.isEmpty()) return
+        val r = withContext(Dispatchers.IO) {
+            try {
+                AnalisisGuardado.leer(archivoAnalisis.readText(), MediaStore.getVersion(getApplication()))
+            } catch (e: Exception) {
+                null
+            }
+        } ?: return
+        val porId = vivos.associateBy { it.id }
+        fun medios(ids: List<Long>) = ids.mapNotNull { porId[it] }
+        duplicadas = r.exactas.map(::medios)
+        parecidas = r.parecidas.map(::medios).filterNot { descartado(it) }
+        borrosas = medios(r.borrosas)
+        yaAnalizadas = r.todas
+        analizado = true
+        marcarSobrantes()
+        podar()
+    }
+
+    private fun marcarSobrantes() = marcar(
+        Pantalla.Duplicadas,
+        Marcas.sobrantes(
+            duplicadas.map { g -> g.map { it.id } },
+            duplicadas.flatten().filter { it.favorita }.mapTo(HashSet()) { it.id }, guardar,
+        ),
+    )
+
+    private suspend fun guardarAnalisis() {
+        val r = AnalisisGuardado(
+            yaAnalizadas, duplicadas.map { g -> g.map { it.id } }, parecidas.map { g -> g.map { it.id } }, borrosas.map { it.id },
+        )
+        withContext(Dispatchers.IO) {
+            try {
+                val t = java.io.File(archivoAnalisis.path + ".tmp")
+                t.writeText(r.texto(MediaStore.getVersion(getApplication())))
+                t.renameTo(archivoAnalisis)
+            } catch (e: Exception) {
+                // Sin esto la próxima vez solo tarda más en abrir.
+            }
+        }
     }
 
     private fun medirEspacio() {
@@ -221,13 +306,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             try {
                 val grupos = withContext(Dispatchers.IO) { buscarExactas(lista) { avance = it * 0.2f } }
                 duplicadas = grupos
-                marcar(
-                    Pantalla.Duplicadas,
-                    Marcas.sobrantes(
-                        grupos.map { g -> g.map { it.id } },
-                        grupos.flatten().filter { it.favorita }.mapTo(HashSet()) { it.id }, guardar,
-                    ),
-                )
+                marcarSobrantes()
 
                 // De cada copia exacta solo se compara una, para no repetir grupos.
                 val sobrantes = grupos.flatMap { it.drop(1) }.mapTo(HashSet()) { it.id }
@@ -253,9 +332,13 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                 yaAnalizadas = lista.mapTo(HashSet()) { it.id }
                 analizado = true
                 podar()
+                guardarAnalisis()
             } finally {
                 // Si se canceló para empezar otro análisis, el avance ya es del nuevo.
-                if (analisis == null || analisis === coroutineContext[Job]) avance = null
+                if (analisis == null || analisis === coroutineContext[Job]) {
+                    avance = null
+                    faltaMinutos = 0
+                }
             }
         }
     }
@@ -268,15 +351,26 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             // Lo ya leído en análisis anteriores no se vuelve a leer.
             val sabidos = CacheResumenes.cargar(getApplication())
             val nuevos = HashMap<String, String>()
+            var leido = 0L
             candidatos.forEachIndexed { i, mismos ->
                 ensureActive()
-                mismos.groupBy { m ->
-                    val clave = "${m.id}:${m.modificado}:${m.peso}"
-                    (sabidos[clave] ?: Biblioteca.resumen(resolver, m) { isActive })?.also { nuevos[clave] = it }
+                fun clave(m: Medio) = "${m.id}:${m.modificado}:${m.peso}"
+                // Primero solo el principio y el final: casi siempre basta para saber que son distintos.
+                val iguales = mismos.groupBy { m ->
+                    val k = "m" + clave(m)
+                    (sabidos[k] ?: Biblioteca.muestra(resolver, m))?.also { nuevos[k] = it }
+                }.filter { (k, g) -> k != null && g.size > 1 }.values
+                for (posibles in iguales) posibles.groupBy { m ->
+                    val k = clave(m)
+                    (sabidos[k] ?: Biblioteca.resumen(resolver, m) { isActive }?.also { leido += m.peso })?.also { nuevos[k] = it }
+                }.forEach { (resumen, g) ->
+                    if (resumen != null && g.size > 1) salida += g.sortedWith(mejorPrimero)
                 }
-                    .forEach { (resumen, g) ->
-                        if (resumen != null && g.size > 1) salida += g.sortedWith(mejorPrimero)
-                    }
+                if (leido > 500_000_000) {
+                    // Si Android cierra la app a la mitad, esto ya no se repite.
+                    CacheResumenes.guardar(getApplication(), sabidos + nuevos)
+                    leido = 0
+                }
                 avisar((i + 1f) / candidatos.size)
             }
             CacheResumenes.guardar(getApplication(), nuevos)
@@ -287,15 +381,28 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         coroutineScope {
             val listas = cache.cargar(fotos)
             val faltan = fotos.filter { it.id !in listas }
-            var hechas = 0
-            faltan.chunked(32).forEachIndexed { i, grupo ->
-                grupo.map { m -> async { Biblioteca.huella(resolver, m) } }
-                    .awaitAll()
-                    .forEach { if (it != null) listas[it.id] = it }
-                hechas += grupo.size
-                avisar(hechas.toFloat() / faltan.size)
-                if (i % 20 == 19) cache.guardar(fotos, listas)
+            // Seis a la vez sin esperarse entre sí: una foto lenta no detiene a las demás.
+            val inicio = System.nanoTime()
+            val salida = kotlinx.coroutines.channels.Channel<Huella?>(64)
+            val siguiente = java.util.concurrent.atomic.AtomicInteger()
+            repeat(6) {
+                launch {
+                    while (true) {
+                        val m = faltan.getOrNull(siguiente.getAndIncrement()) ?: break
+                        salida.send(Biblioteca.huella(resolver, m))
+                    }
+                }
             }
+            for (n in 1..faltan.size) {
+                salida.receive()?.let { listas[it.id] = it }
+                if (n % 16 == 0 || n == faltan.size) {
+                    avisar(n.toFloat() / faltan.size)
+                    val seg = (System.nanoTime() - inicio) / 1_000_000_000L
+                    if (n >= 200 && seg > 5) faltaMinutos = ((faltan.size - n) * seg / n / 60).toInt() + 1
+                }
+                if (n % 2500 == 0) cache.guardar(fotos, listas)
+            }
+            faltaMinutos = 0
             if (faltan.isNotEmpty()) cache.guardar(fotos, listas)
             listas.values.toList()
         }
@@ -452,9 +559,9 @@ class Modelo(app: Application) : AndroidViewModel(app) {
 
     // ---------- Modo deslizar ----------
 
-    fun cola(): List<Medio> {
-        val fuera = marcadasEn(Pantalla.Deslizar)
-        val fotos = medios.filter { !it.esVideo && it.id !in conservadas && it.id !in fuera }
+    /** Todas las fotos en el orden elegido; lo ya decidido se salta al mostrarla. */
+    fun enOrden(): List<Medio> {
+        val fotos = medios.filter { !it.esVideo }
         return when (orden) {
             Orden.Recientes -> fotos.sortedByDescending { it.momento }
             Orden.Antiguas -> fotos.sortedBy { it.momento }
@@ -463,9 +570,17 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun porRevisar(): Int {
+        val fuera = marcadasEn(Pantalla.Deslizar)
+        return medios.count { !it.esVideo && it.id !in conservadas && it.id !in fuera }
+    }
+
     fun decidir(m: Medio, borrar: Boolean) {
         if (borrar) marcar(Pantalla.Deslizar, marcadasEn(Pantalla.Deslizar) + m.id)
-        else guardarConservadas(conservadas + m.id)
+        else {
+            conservadas = conservadas + m.id
+            libreta.poner(m.id)
+        }
         historial = historial + m.id
     }
 
@@ -473,17 +588,14 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         val id = historial.lastOrNull() ?: return
         historial = historial.dropLast(1)
         marcar(Pantalla.Deslizar, marcadasEn(Pantalla.Deslizar) - id)
-        guardarConservadas(conservadas - id)
+        conservadas = conservadas - id
+        libreta.quitar(id)
     }
 
     fun repasarTodo() {
         historial = emptyList()
-        guardarConservadas(emptySet())
-    }
-
-    private fun guardarConservadas(ids: Set<Long>) {
-        conservadas = ids
-        ajustes.edit().putString("conservadas", ids.joinToString(",")).apply()
+        conservadas = emptySet()
+        libreta.guardar(conservadas)
     }
 
     // ---------- Papelera ----------
@@ -729,6 +841,11 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     fun comprimir(lista: List<Medio>, calidad: Calidad) = compresor.empezar(lista, calidad)
 
     init {
+        // Antes se guardaban todas juntas en cada gesto; ahora solo se anota la nueva.
+        if (ajustes.contains("conservadas")) {
+            libreta.guardar(conservadas)
+            ajustes.edit().remove("conservadas").apply()
+        }
         // Al terminar, aunque la app se haya cerrado y vuelto a abrir, deja marcados los originales
         // que ya tienen su versión liviana.
         viewModelScope.launch {

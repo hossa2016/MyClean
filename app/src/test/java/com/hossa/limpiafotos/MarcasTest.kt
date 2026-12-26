@@ -51,3 +51,53 @@ class MarcasTest {
         assertTrue(p.lista().isEmpty())
     }
 }
+
+class GuardadosTest {
+    @get:Rule
+    val dir = TemporaryFolder()
+
+    @Test
+    fun laLibretaRecuerdaYOlvida() {
+        val f = File(dir.root, "l")
+        Libreta(f).apply { poner(5); poner(6); quitar(5); poner(7) }
+        assertEquals(setOf(6L, 7L), Libreta(f).leer())
+        repeat(1500) { Libreta(f).apply { poner(9); quitar(9) } }
+        assertEquals(setOf(6L, 7L), Libreta(f).leer())
+        assertTrue(f.length() < 20)
+    }
+
+    @Test
+    fun elAnalisisVaYVuelve() {
+        val a = AnalisisGuardado(setOf(1, 2, 3, 4), listOf(listOf(1, 2)), listOf(listOf(3, 4)), listOf(4))
+        val t = a.texto("v1")
+        val b = AnalisisGuardado.leer(t, "v1")!!
+        assertEquals(a.todas, b.todas)
+        assertEquals(a.exactas, b.exactas)
+        assertEquals(a.parecidas, b.parecidas)
+        assertEquals(a.borrosas, b.borrosas)
+        assertNull(AnalisisGuardado.leer(t, "v2"))
+        assertNull(AnalisisGuardado.leer(t.dropLast(6), "v1"))
+    }
+
+    @Test
+    fun compararRapidoDaLoMismo() {
+        val r = kotlin.random.Random(7)
+        val base = List(40) { r.nextLong() }
+        val l = List(3000) { i ->
+            var b = base[r.nextInt(40)]
+            repeat(r.nextInt(12)) { b = b xor (1L shl r.nextInt(64)) }
+            Huella(i.toLong(), r.nextLong(40L * 3_600_000), b, 100 + r.nextInt(40), 100, 100, 20 + r.nextInt(30))
+        }
+        val orden = l.filter { it.contraste >= 24 }.sortedBy { it.momento }
+        val usada = HashSet<Long>()
+        val espera = mutableListOf<List<Long>>()
+        for (i in orden.indices) {
+            if (orden[i].id in usada) continue
+            val g = (i + 1 until orden.size).map { orden[it] }.filter { it.id !in usada && Parecido.seParecen(orden[i], it) }.map { it.id }
+            usada += g
+            if (g.isNotEmpty()) espera += listOf(orden[i].id) + g
+        }
+        assertTrue(espera.size > 10)
+        assertEquals(espera, Parecido.agrupar(l))
+    }
+}

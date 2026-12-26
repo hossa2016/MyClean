@@ -35,10 +35,10 @@ data class Medio(
     val favorita: Boolean,
     val esVideo: Boolean,
 ) {
-    val esCaptura: Boolean
-        get() = !esVideo && listOf(carpeta, nombre).any {
-            it.contains("screenshot", ignoreCase = true) || it.contains("captura", ignoreCase = true)
-        }
+    // Se calcula una sola vez: se consulta miles de veces al dibujar.
+    val esCaptura: Boolean = !esVideo && listOf(carpeta, nombre).any {
+        it.contains("screenshot", ignoreCase = true) || it.contains("captura", ignoreCase = true)
+    }
 }
 
 /** La mejor primero: favorita, más resolución, más peso y, a igualdad, la más antigua. */
@@ -147,6 +147,30 @@ object Biblioteca {
                 digest.update(bloque, 0, n)
             }
             digest.digest().joinToString("") { "%02x".format(it) }
+        }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Resumen de los primeros y los últimos 64 KB. */
+    fun muestra(resolver: ContentResolver, m: Medio): String? = try {
+        resolver.openFileDescriptor(m.uri, "r")?.use { fd ->
+            java.io.FileInputStream(fd.fileDescriptor).channel.use { ch ->
+                val digest = MessageDigest.getInstance("SHA-256")
+                val b = java.nio.ByteBuffer.allocate(65536)
+                for (p in listOf(0L, maxOf(0L, ch.size() - 65536))) {
+                    b.clear()
+                    var lugar = p
+                    while (b.hasRemaining()) {
+                        val n = ch.read(b, lugar)
+                        if (n < 0) break
+                        lugar += n
+                    }
+                    b.flip()
+                    digest.update(b)
+                }
+                digest.digest().joinToString("") { "%02x".format(it) }
+            }
         }
     } catch (e: Exception) {
         null
