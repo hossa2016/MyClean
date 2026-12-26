@@ -416,7 +416,6 @@ fun AlertDialog(
             FlowRow(
                 Modifier.fillMaxWidth().padding(top = 18.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 dismissButton?.invoke()
                 confirmButton()
