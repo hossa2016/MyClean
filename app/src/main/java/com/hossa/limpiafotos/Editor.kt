@@ -45,7 +45,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -206,8 +205,8 @@ fun ElegirParaEditar(medios: List<Medio>, volver: () -> Unit, elegir: (Medio) ->
         if (fotos.isEmpty()) Vacio(relleno, "No hay fotos")
         else LazyVerticalGrid(
             GridCells.Adaptive(110.dp),
-            Modifier.fillMaxSize().padding(relleno),
-            contentPadding = PaddingValues(6.dp),
+            Modifier.fillMaxSize().padding(relleno.soloArriba()),
+            contentPadding = relleno.alFondo(6.dp, 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -234,6 +233,7 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
     var salir by remember { mutableStateOf(false) }
     var guardando by remember { mutableStateOf(false) }
     var guardada by remember { mutableStateOf<Uri?>(null) }
+    var compartiendo by remember { mutableStateOf<Uri?>(null) }
     var ultimaGuardada by remember { mutableStateOf(Edicion()) }
     var vista by remember { mutableStateOf<ImageBitmap?>(null) }
     var fallo by remember { mutableStateOf(false) }
@@ -272,6 +272,7 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
     fun intentarSalir() {
         if (h.actual != ultimaGuardada) salir = true else cerrar()
     }
+    AvisarSiSale("los cambios de la foto", h.actual != ultimaGuardada || guardando)
     BackHandler { if (!guardando) intentarSalir() }
 
     fun guardar() {
@@ -434,21 +435,21 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
         confirmButton = { TextButton(onClick = cerrar, colors = textoRojo()) { Text("Salir") } },
         dismissButton = { TextButton(onClick = { salir = false }) { Text("Seguir editando") } },
     )
+    compartiendo?.let { uri ->
+        Compartir(
+            listOf(recienCreado(uri, m.nombre.substringBeforeLast('.') + Taller.MARCA + ".jpg", false)),
+            { Toast.makeText(c, it, Toast.LENGTH_LONG).show() },
+        ) { compartiendo = null }
+    }
     guardada?.let { uri ->
         AlertDialog(
             onDismissRequest = { guardada = null },
             title = { Text("Foto guardada") },
             text = { Text("Quedó como una copia en tu galería. La original no cambió.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    compartir(c, uri, "image/jpeg")
-                }) { Text("Compartir") }
-            },
+            confirmButton = { Button(onClick = cerrar) { Text("Listo") } },
             dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { guardada = null }) { Text("Seguir editando") }
-                    TextButton(onClick = cerrar) { Text("Listo") }
-                }
+                TextButton(onClick = { guardada = null }) { Text("Seguir editando") }
+                TextButton(onClick = { compartiendo = uri }) { Text("Compartir") }
             },
         )
     }
@@ -721,7 +722,7 @@ private fun Herramientas(actual: Pestana, elegir: (Pestana) -> Unit) {
 private fun Circulo(icono: ImageVector, texto: String, elegido: Boolean, modifier: Modifier, tocar: () -> Unit) {
     val crece by animateFloatAsState(if (elegido) 1.08f else 1f, spring(Spring.DampingRatioMediumBouncy), label = "circulo")
     Column(
-        modifier.clip(RoundedCornerShape(20.dp)).clickable(role = Role.Tab, onClick = tocar).padding(vertical = 5.dp),
+        modifier.clip(RoundedCornerShape(20.dp)).selectable(elegido, role = Role.Tab, onClick = tocar).padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -814,7 +815,7 @@ private fun PanelFiltros(h: Historia, t: Taller) {
             val si = e.filtro == f
             Box(
                 Modifier.size(78.dp, 96.dp).clip(forma).background(MaterialTheme.colorScheme.surfaceVariant)
-                    .clickable(role = Role.Tab) { h.cambiar(h.actual.copy(filtro = f)) }
+                    .selectable(si, role = Role.Tab) { h.cambiar(h.actual.copy(filtro = f)) }
                     .then(
                         if (si) Modifier.border(2.5.dp, Brush.linearGradient(brillo()), forma)
                         else Modifier.border(1.dp, Color.White.copy(alpha = .18f), forma),
@@ -852,7 +853,7 @@ private fun PanelAjustar(h: Historia, cual: Int, elegir: (Int) -> Unit) {
             val si = i == cual
             // Cada control es un reloj: el arco muestra cuánto se movió y hacia qué lado.
             Box(
-                Modifier.size(58.dp).clip(CircleShape).clickable(onClickLabel = x.nombre, role = Role.Tab) { elegir(i) }
+                Modifier.size(58.dp).clip(CircleShape).selectable(si, role = Role.Tab) { elegir(i) }
                     .semantics { contentDescription = x.nombre }
                     .drawBehind {
                         val g = 3.5.dp.toPx()
@@ -907,7 +908,7 @@ private fun PanelRecortar(h: Historia, t: Taller, cual: Int, elegir: (Int) -> Un
             val si = cual == i
             val color = tinteElegido(si)
             Column(
-                Modifier.width(80.dp).clip(RoundedCornerShape(20.dp)).clickable(role = Role.Tab) {
+                Modifier.width(80.dp).clip(RoundedCornerShape(20.dp)).selectable(si, role = Role.Tab) {
                     elegir(i)
                     val q = encuadrar(t.original.width, t.original.height, h.actual, false)
                     h.cambiar(

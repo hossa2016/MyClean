@@ -35,6 +35,9 @@ data class Medio(
     val favorita: Boolean,
     val esVideo: Boolean,
 ) {
+    /** Cambia si el archivo cambió por dentro, aunque conserve su lugar en la galería. */
+    val firma: Long = peso * 1_000_003 + modificado
+
     // Se calcula una sola vez: se consulta miles de veces al dibujar.
     val esCaptura: Boolean = !esVideo && listOf(carpeta, nombre).any {
         it.contains("screenshot", ignoreCase = true) || it.contains("captura", ignoreCase = true)
@@ -260,7 +263,7 @@ object CacheResumenes {
 
 object Miniaturas {
     /** Foto casi completa, para hacer zoom de verdad; los videos usan su miniatura. */
-    suspend fun grande(resolver: ContentResolver, m: Medio): ImageBitmap? = withContext(hilos) {
+    suspend fun grande(resolver: ContentResolver, m: Medio): ImageBitmap? = withContext(aparte) {
         try {
             if (m.esVideo) {
                 miniatura(resolver, m, 1440).asImageBitmap()
@@ -277,6 +280,8 @@ object Miniaturas {
         }
     }
 
+    /** Las grandes van por su lado para no hacer esperar a las miniaturas. */
+    private val aparte = Executors.newFixedThreadPool(2).asCoroutineDispatcher()
     private val hilos = Executors.newFixedThreadPool(4).asCoroutineDispatcher()
 
     private val cache = object : LruCache<String, Bitmap>(
@@ -287,6 +292,13 @@ object Miniaturas {
 
     /** Lo recibido de otra app todavía no está en la galería, así que su miniatura se hace aquí. */
     fun miniatura(resolver: ContentResolver, m: Medio, lado: Int): Bitmap = when {
+        // Android entrega sus miniaturas más chicas de lo pedido: para ver bien se abre la foto misma.
+        lado > 600 && !m.esVideo && m.uri.scheme != "file" ->
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, m.uri)) { d, info, _ ->
+                val mayor = max(info.size.width, info.size.height)
+                if (mayor > lado) d.setTargetSampleSize((mayor / lado).coerceAtLeast(1))
+                d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
         m.uri.scheme != "file" -> resolver.loadThumbnail(m.uri, Size(lado, lado), null)
         m.esVideo -> ThumbnailUtils.createVideoThumbnail(File(m.uri.path!!), Size(lado, lado), null)
         else -> ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(m.uri.path!!))) { d, info, _ ->

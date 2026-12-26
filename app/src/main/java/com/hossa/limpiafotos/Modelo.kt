@@ -1,5 +1,6 @@
 package com.hossa.limpiafotos
 
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Mutex
 import android.app.Application
@@ -55,15 +56,31 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     var paraPdf: List<Medio> = emptyList()
     var paraCollage: List<Medio> = emptyList()
 
+    private var abriendo: Job? = null
+
     fun recibir(uris: List<android.net.Uri>) {
+        val anterior = abriendo
         recibidos = null
         editando = null
         cortandoVideo = null
         pantalla = Pantalla.Recibido
-        viewModelScope.launch {
-            if (!cargado) refrescar()
-            recibidos = withContext(Dispatchers.IO) { Recibidos.abrir(getApplication(), uris, medios) }
+        regreso = Pantalla.Inicio
+        abriendo = viewModelScope.launch {
+            // Uno a la vez: si no, el segundo pedido borraría los archivos del primero.
+            anterior?.cancelAndJoin()
+            // Siempre al día: la foto que se comparte puede ser de hace un segundo.
+            refrescar(siCambio = true)
+            val r = withContext(Dispatchers.IO) { Recibidos.abrir(getApplication(), uris, medios) { isActive } }
+            if (r.size < uris.size) mensaje = if (r.isEmpty()) "No pude abrir lo que compartiste" else "Abrí ${r.size} de ${uris.size}"
+            recibidos = r
         }
+    }
+
+    /** Lo que pidió un atajo, el widget u otra app mientras había algo sin guardar. */
+    var porAbrir by mutableStateOf<(() -> Unit)?>(null)
+
+    fun conCuidado(abrir: () -> Unit) {
+        if (SinGuardar.que != null) porAbrir = abrir else abrir()
     }
 
     // Carpeta privada: null = cerrada
@@ -136,7 +153,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     private val tandas = ArrayDeque<Tanda>()
     private var enCurso: Tanda? = null
     private var analisis: Job? = null
-    private var yaAnalizadas: Set<Long> = emptySet()
+    private var yaAnalizadas: Map<Long, Long> = emptyMap()
     private val turno = Mutex()
 
     /** Copias a las que la persona les quitó la marca: ningún análisis se la vuelve a poner. */
@@ -161,7 +178,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
 
     /** Android puede cerrar la app a mitad de la revisión: lo ya decidido no se pierde. */
     private fun recordarDeslizar(ids: Set<Long>) {
-        val claves = if (ids.isEmpty()) emptySet()
+        val claves: Set<String> = if (ids.isEmpty()) emptySet()
         else medios.filter { it.id in ids }.mapTo(HashSet()) { Marcas.recordar(it.id, it.peso, it.modificado) }
         ajustes.edit().putStringSet("deslizar", claves).apply()
     }
@@ -172,7 +189,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             refrescar(siCambio = true)
             if (!analizado) recuperarAnalisis()
-            val hayNuevas = medios.any { it.id !in yaAnalizadas }
+            val hayNuevas = medios.any { yaAnalizadas[it.id] != it.firma }
             if (avance == null && (!analizado || hayNuevas)) analizar()
         }
     }
@@ -246,7 +263,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             }
         } ?: return
         val porId = vivos.associateBy { it.id }
-        fun medios(ids: List<Long>) = ids.mapNotNull { porId[it] }
+        fun medios(ids: List<Long>) = ids.mapNotNull { id -> porId[id]?.takeIf { it.firma == r.todas[id] } }
         duplicadas = r.exactas.map(::medios)
         parecidas = r.parecidas.map(::medios).filterNot { descartado(it) }
         borrosas = medios(r.borrosas)
@@ -285,13 +302,31 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         espacioLibre = s.availableBytes
     }
 
+    /** Videos que ya tienen su versión liviana en la galería: original a copia. */
+    var pares by mutableStateOf<Map<Long, Long>>(emptyMap())
+        private set
+
+    private fun leerPares(vivos: Set<Long>) {
+        val porId = medios.filter { it.esVideo }.associateBy { it.id }
+        pares = ajustes.getStringSet("pares", null).orEmpty().mapNotNull { t ->
+            val p = t.split(':').mapNotNull { it.toLongOrNull() }
+            if (p.size == 3 && porId[p[0]]?.firma == p[1] && p[2] in vivos) p[0] to p[2] else null
+        }.toMap()
+    }
+
     /** Quita de grupos y marcas todo lo que ya no existe, sin dejar un grupo exacto entero marcado. */
     private fun podar() {
         val vivos = medios.mapTo(HashSet()) { it.id }
         val enPapelera = papelera.mapTo(HashSet()) { it.id }
-        duplicadas = duplicadas.map { g -> g.filter { it.id in vivos } }.filter { it.size > 1 }
-        borrosas = borrosas.filter { it.id in vivos }
-        parecidas = parecidas.map { g -> g.filter { it.id in vivos } }.filter { it.size > 1 }
+        // No basta con que exista: si otra app la cambió por dentro, ya no es una copia ni se le parece.
+        val ahora = medios.associateBy { it.id }
+        fun igual(m: Medio) = ahora[m.id]?.takeIf { it.firma == m.firma }
+        duplicadas = duplicadas.map { g -> g.mapNotNull(::igual) }.filter { it.size > 1 }
+        borrosas = borrosas.mapNotNull(::igual)
+        parecidas = parecidas.map { g -> g.mapNotNull(::igual) }.filter { it.size > 1 }
+        val enParecidas = parecidas.flatten().mapTo(HashSet()) { it.id }
+        val enBorrosas = borrosas.mapTo(HashSet()) { it.id }
+        leerPares(vivos)
         val exactas = duplicadas.flatten().mapTo(HashSet()) { it.id }
         // El aviso semanal no debe contar copias que ya se borraron.
         if (analizado) ajustes.edit().putLong("copias", duplicadas.sumOf { g -> g.drop(1).sumOf { it.peso } }).apply()
@@ -305,9 +340,12 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                 )
                 // Un original solo se ofrece para borrar mientras su versión liviana siga en la galería.
                 Pantalla.Comprimir -> {
-                    val conCopia = compresor.resultados.filter { x -> x.nueva in vivos }.mapTo(HashSet()) { it.original.id }
+                    val conCopia = compresor.resultados.filter { x -> x.nueva in vivos }.mapTo(HashSet()) { it.original.id } + pares.keys
                     ids.filterTo(HashSet()) { it in vivos && it in conCopia }
                 }
+                // Lo que ya no se ve en su lista tampoco puede seguir marcado a escondidas.
+                Pantalla.Parecidas -> ids.filterTo(HashSet()) { it in enParecidas }
+                Pantalla.Borrosas -> ids.filterTo(HashSet()) { it in enBorrosas }
                 else -> ids.filterTo(HashSet()) { it in vivos }
             }
         }
@@ -346,7 +384,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                     .sortedByDescending { g -> g.maxOf { it.momento } }
                 borrosas = huellas.filter { it.nitidez < LIMITE_BORROSA }
                     .sortedBy { it.nitidez }.mapNotNull { porId[it.id] }
-                yaAnalizadas = lista.mapTo(HashSet()) { it.id }
+                yaAnalizadas = lista.associate { it.id to it.firma }
                 analizado = true
                 podar()
                 guardarAnalisis()
@@ -448,8 +486,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     private suspend fun leerTirados() {
         archivosTirados = if (!android.os.Environment.isExternalStorageManager()) emptyList()
         else withContext(Dispatchers.IO) {
-            papeleraArchivos.caducar(System.currentTimeMillis())
-            papeleraArchivos.lista()
+            papeleraArchivos.vigentes(System.currentTimeMillis())
         }
     }
 
@@ -495,7 +532,10 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     var liberadoGuia by mutableStateOf(0L)
         private set
 
+    var vioWhatsApp by mutableStateOf(false)
+
     fun empezarGuia() {
+        vioWhatsApp = false
         liberadoGuia = 0
         pasoGuia = 0
         capturasMarcadas = false
@@ -565,6 +605,12 @@ class Modelo(app: Application) : AndroidViewModel(app) {
 
     fun marcarTodas(p: Pantalla, lista: List<Medio>) = marcar(p, lista.mapTo(HashSet()) { it.id })
 
+    /** Vuelve a marcar todas las copias que sobran, incluso las que antes se decidió guardar. */
+    fun marcarCopias() {
+        respetar(guardar - duplicadas.flatten().map { it.id }.toSet())
+        marcarSobrantes()
+    }
+
     fun dejarMarcadas(p: Pantalla, visibles: List<Medio>) {
         val ids = visibles.mapTo(HashSet()) { it.id }
         marcar(p, marcadasEn(p).filterTo(HashSet()) { it in ids })
@@ -588,7 +634,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
 
     /** Todas las fotos en el orden elegido; lo ya decidido se salta al mostrarla. */
     fun enOrden(): List<Medio> {
-        val fotos = medios.filter { !it.esVideo }
+        val fotos = medios.filter { !it.esVideo && enGrupo(it) }
         return when (orden) {
             Orden.Recientes -> fotos.sortedByDescending { it.momento }
             Orden.Antiguas -> fotos.sortedBy { it.momento }
@@ -597,9 +643,43 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun porRevisar(): Int {
+    /** Qué fotos se revisan: «todas», «capturas», «whatsapp» o un mes como «2026-11». */
+    var grupo by mutableStateOf("todas")
+        private set
+
+    fun elegirGrupo(g: String) {
+        grupo = g
+        historial = emptyList()
+    }
+
+    private fun enGrupo(m: Medio) = when (grupo) {
+        "todas" -> true
+        "capturas" -> m.esCaptura
+        "whatsapp" -> m.carpeta.contains("WhatsApp")
+        else -> mesDe(m) == grupo
+    }
+
+    private fun mesDe(m: Medio) =
+        java.time.YearMonth.from(java.time.Instant.ofEpochMilli(m.momento).atZone(java.time.ZoneId.systemDefault())).toString()
+
+    /** Clave y nombre de cada grupo que tiene fotos; los meses, del más reciente al más viejo. */
+    fun grupos(): List<Pair<String, String>> {
+        val fotos = medios.filter { !it.esVideo }
+        val es = java.util.Locale("es")
+        val meses = fotos.groupingBy { mesDe(it) }.eachCount().toSortedMap(reverseOrder()).map { (k, n) ->
+            val m = java.time.YearMonth.parse(k)
+            k to "${m.month.getDisplayName(java.time.format.TextStyle.FULL, es).replaceFirstChar { it.uppercase() }} ${m.year} · $n"
+        }
+        return listOf("todas" to "Todas") +
+            listOfNotNull(
+                fotos.count { it.esCaptura }.let { if (it > 0) "capturas" to "Capturas · $it" else null },
+                fotos.count { it.carpeta.contains("WhatsApp") }.let { if (it > 0) "whatsapp" to "WhatsApp · $it" else null },
+            ) + meses
+    }
+
+    fun porRevisar(lista: List<Medio> = medios): Int {
         val fuera = marcadasEn(Pantalla.Deslizar)
-        return medios.count { !it.esVideo && it.id !in conservadas && it.id !in fuera }
+        return lista.count { !it.esVideo && it.id !in conservadas && it.id !in fuera }
     }
 
     fun decidir(m: Medio, borrar: Boolean) {
@@ -621,7 +701,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
 
     fun repasarTodo() {
         historial = emptyList()
-        conservadas = emptySet()
+        conservadas = if (grupo == "todas") emptySet() else conservadas - enOrden().map { it.id }.toSet()
         libreta.guardar(conservadas)
     }
 
@@ -676,7 +756,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             enCurso = null
             tandas.clear()
-            mensaje = "Android no permitió la operación: ${e.message}"
+            mensaje = "Android no permitió la operación. Intenta con menos a la vez"
         }
     }
 
@@ -738,9 +818,42 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     var fechaCopia by mutableStateOf(ajustes.getLong("copia_fecha", 0))
         private set
 
+    /** Dónde quedó la última copia, y si ya se mandó a algún lugar fuera del teléfono. */
+    var copiaHecha by mutableStateOf(ajustes.getString("copia_uri", null)?.let(android.net.Uri::parse))
+        private set
+    var copiaEnviada by mutableStateOf(ajustes.getBoolean("copia_enviada", false))
+        private set
+    var ofrecerEnvio by mutableStateOf(false)
+
+    fun enviarCopia(c: Context) {
+        ofrecerEnvio = false
+        val u = copiaHecha ?: return
+        copiaEnviada = true
+        ajustes.edit().putBoolean("copia_enviada", true).apply()
+        compartir(c, u, "application/octet-stream")
+    }
+
+    /** Si la copia nunca salió del teléfono y además la borraron, esas fotos vuelven a estar sin copia. */
+    private suspend fun revisarCopia() {
+        val u = copiaHecha ?: return
+        if (copiaEnviada) return
+        val sigue = withContext(Dispatchers.IO) {
+            try {
+                resolver.openFileDescriptor(u, "r")?.use { true } ?: false
+            } catch (e: Exception) {
+                false
+            }
+        }
+        if (sigue) return
+        conCopia = emptySet()
+        copiaHecha = null
+        ajustes.edit().remove("copia_uri").remove("copia_claves").apply()
+    }
+
     fun abrirCofre() = enCofre("Abriendo…") {
         val sesion = sesionCofre
         falloCofre = null
+        revisarCopia()
         try {
             val l = withContext(Dispatchers.IO) { cofre.lista() }
             if (sesion == sesionCofre) {
@@ -756,8 +869,12 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         val n = withContext(Dispatchers.IO) { cofre.exportar(contrasena) { trabajoCofre = it } }
         withContext(Dispatchers.IO) { conCopia = cofre.lista().mapTo(HashSet()) { it.clave } }
         fechaCopia = System.currentTimeMillis()
-        ajustes.edit().putStringSet("copia_claves", conCopia).putLong("copia_fecha", fechaCopia).apply()
-        mensaje = "Copia de $n lista y comprobada, en Descargas, carpeta Iris"
+        copiaHecha = cofre.ultimaCopia
+        copiaEnviada = false
+        ajustes.edit().putStringSet("copia_claves", conCopia).putLong("copia_fecha", fechaCopia)
+            .putString("copia_uri", copiaHecha.toString()).putBoolean("copia_enviada", false).apply()
+        mensaje = "Copia de $n lista y comprobada"
+        ofrecerEnvio = true
     }
 
     fun restaurarCofre(uri: android.net.Uri, contrasena: String) = enCofre("Leyendo la copia…") {
@@ -816,11 +933,14 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             }
         }
         actualizarCofre()
-        otrasCopias = versionesDe(buenas).size
-        if (error != null) mensaje = "${lista.size - buenas.size} no se pudieron guardar: $error"
+        otrasCopias = withContext(Dispatchers.Default) { versionesDe(buenas).size }
+        val fallo = if (error == null) "" else "${lista.size - buenas.size} no se pudieron guardar: $error. "
+        if (error != null) mensaje = fallo
         val (nuestras, ajenas) = buenas.partition { it.id > 0 }
         if (ajenas.isNotEmpty()) {
-            mensaje = "Quedó en la carpeta privada. El original sigue en la app desde donde lo compartiste"
+            // La copia de paso ya no hace falta: dejarla sería tener la foto sin cifrar.
+            withContext(Dispatchers.IO) { ajenas.forEach { m -> if (m.uri.scheme == "file") java.io.File(m.uri.path!!).delete() } }
+            mensaje = fallo + "Quedó en la carpeta privada. El original sigue en la app desde donde lo compartiste"
             recibidos = recibidos?.minus(ajenas.toSet())
             if (recibidos?.isEmpty() == true && pantalla == Pantalla.Recibido) atras()
         }
@@ -836,12 +956,12 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     private fun versionesDe(lista: List<Medio>): List<Medio> {
         val ids = lista.mapTo(HashSet()) { it.id }
         val iguales = duplicadas.filter { g -> g.any { it.id in ids } }.flatten()
-        val bases = lista.map { it.carpeta to it.nombre.substringBeforeLast('.') }.toSet()
         val marca = Regex("_(editada|1080p|720p|recortado|foto)( \\(\\d+\\))?$")
-        val versiones = medios.filter { m ->
-            val n = m.nombre.substringBeforeLast('.')
-            marca.containsMatchIn(n) && (m.carpeta to n.replace(marca, "")) in bases
-        }
+        fun base(m: Medio) = m.nombre.substringBeforeLast('.').let { if ('_' in it) it.replace(marca, "") else it }
+        val bases = lista.map { it.carpeta to base(it) }.toSet()
+        val nombres = bases.mapTo(HashSet()) { it.second }
+        // Vale en los dos sentidos: al esconder la editada también queda a la vista la original.
+        val versiones = medios.filter { m -> base(m).let { it in nombres && (m.carpeta to it) in bases } }
         return (iguales + versiones).distinctBy { it.id }.filter { it.id !in ids }
     }
 
@@ -871,7 +991,8 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         ajustes.edit()
             .putString("meses", historialMeses.entries.joinToString(",") { "${it.key}=${it.value}" })
             .apply()
-        liberado = bytes
+        // Al vaciar todo llegan dos cuentas seguidas: se muestran juntas.
+        liberado = (liberado ?: 0L) + bytes
     }
 
     /** Lo que ocupa la versión comprimida se descuenta al borrar el original. */
@@ -886,8 +1007,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
 
     init {
         // Antes se guardaban todas juntas en cada gesto; ahora solo se anota la nueva.
-        if (ajustes.contains("conservadas")) {
-            libreta.guardar(conservadas)
+        if (ajustes.contains("conservadas") && libreta.guardar(conservadas)) {
             ajustes.edit().remove("conservadas").apply()
         }
         // Al terminar, aunque la app se haya cerrado y vuelto a abrir, deja marcados los originales

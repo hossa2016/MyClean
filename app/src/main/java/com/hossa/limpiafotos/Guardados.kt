@@ -31,24 +31,26 @@ class Libreta(private val archivo: File) {
         }
     }
 
-    fun guardar(ids: Set<Long>) {
-        try {
-            val t = File(archivo.path + ".tmp")
-            t.writeText(ids.joinToString("") { "$it\n" })
-            t.renameTo(archivo)
-        } catch (e: Exception) {
-            // Queda la versión anterior.
-        }
+    /** false si no se pudo; entonces queda la versión anterior. */
+    fun guardar(ids: Set<Long>): Boolean = try {
+        val t = File(archivo.path + ".tmp")
+        t.writeText(ids.joinToString("") { "$it\n" })
+        t.renameTo(archivo)
+    } catch (e: Exception) {
+        false
     }
 }
 
-/** Resultado del último análisis. [version] cambia si Android renumera la galería, y entonces no sirve. */
+/**
+ * Resultado del último análisis. [todas] lleva la firma de cada foto: si otra app la cambió, ya no vale lo
+ * que se sabía de ella. [version] cambia si Android renumera la galería, y entonces no sirve.
+ */
 class AnalisisGuardado(
-    val todas: Set<Long>, val exactas: List<List<Long>>, val parecidas: List<List<Long>>, val borrosas: List<Long>,
+    val todas: Map<Long, Long>, val exactas: List<List<Long>>, val parecidas: List<List<Long>>, val borrosas: List<Long>,
 ) {
     fun texto(version: String): String = buildString {
-        append("1 ").append(version.replace('\n', ' ')).append('\n')
-        append("t ").append(todas.joinToString(",")).append('\n')
+        append("2 ").append(version.replace('\n', ' ')).append('\n')
+        append("t ").append(todas.entries.joinToString(",") { "${it.key}:${it.value}" }).append('\n')
         exactas.forEach { append("e ").append(it.joinToString(",")).append('\n') }
         parecidas.forEach { append("p ").append(it.joinToString(",")).append('\n') }
         append("b ").append(borrosas.joinToString(",")).append("\nfin")
@@ -57,9 +59,13 @@ class AnalisisGuardado(
     companion object {
         fun leer(texto: String, version: String): AnalisisGuardado? {
             val l = texto.lines()
-            if (l.first() != "1 " + version.replace('\n', ' ') || l.last() != "fin") return null
+            if (l.first() != "2 " + version.replace('\n', ' ') || l.last() != "fin") return null
             fun de(c: Char) = l.drop(1).filter { it.startsWith("$c ") }.map { x -> x.drop(2).split(',').mapNotNull { it.toLongOrNull() } }
-            return AnalisisGuardado(de('t').flatten().toSet(), de('e'), de('p'), de('b').flatten())
+            val todas = l.filter { it.startsWith("t ") }.flatMap { it.drop(2).split(',') }.mapNotNull { x ->
+                val p = x.split(':')
+                p[0].toLongOrNull()?.let { id -> p.getOrNull(1)?.toLongOrNull()?.let { id to it } }
+            }.toMap()
+            return AnalisisGuardado(todas, de('e'), de('p'), de('b').flatten())
         }
     }
 }

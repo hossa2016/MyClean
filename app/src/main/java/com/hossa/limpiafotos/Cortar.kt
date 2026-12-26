@@ -79,8 +79,8 @@ fun ElegirVideo(medios: List<Medio>, volver: () -> Unit, elegir: (Medio) -> Unit
     Marco("Elige un video", volver) { relleno ->
         if (lista.isEmpty()) Vacio(relleno, "No hay videos")
         else LazyVerticalGrid(
-            GridCells.Adaptive(110.dp), Modifier.fillMaxSize().padding(relleno),
-            contentPadding = PaddingValues(6.dp),
+            GridCells.Adaptive(110.dp), Modifier.fillMaxSize().padding(relleno.soloArriba()),
+            contentPadding = relleno.alFondo(6.dp, 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -119,6 +119,9 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
     var vista by remember { mutableStateOf<VideoView?>(null) }
     var sacando by remember { mutableStateOf(false) }
     var hecho by remember { mutableStateOf<Uri?>(null) }
+    var compartiendo by remember { mutableStateOf<Uri?>(null) }
+    val hdr by produceState(false, m.id) { value = withContext(Dispatchers.IO) { k.esHdr(m) } }
+    AvisarSiSale("el recorte del video", k.cortando || rango.start > 0f || rango.endInclusive < dur)
 
     fun ir(ms: Long) {
         punto = ms
@@ -257,14 +260,20 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
             Apagado("Se guarda una copia. El original queda igual.", Modifier.padding(vertical = 8.dp))
         }
     }
+    compartiendo?.let { uri ->
+        Compartir(
+            listOf(recienCreado(uri, m.nombre.substringBeforeLast('.') + "_recortado.mp4", true)), { modelo.mensaje = it },
+        ) { compartiendo = null }
+    }
     hecho?.let { uri ->
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { hecho = null },
             title = { Text("Video recortado") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(if (m.id > 0) "La copia está junto al original en tu galería." else "La copia está en tu galería.")
-                    if (m.id > 0) TextButton(onClick = {
+                    if (hdr) Text("El original es HDR: tiene más brillo y color que la copia. Conviene conservarlo.")
+                    else if (m.id > 0) TextButton(onClick = {
                         modelo.dejarMarcadas(Pantalla.Videos, emptyList())
                         modelo.alternar(Pantalla.Videos, m)
                         modelo.pantalla = Pantalla.Videos
@@ -272,12 +281,10 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
                     }, colors = textoRojo()) { Text("Quitar el original") }
                 }
             },
-            confirmButton = { TextButton(onClick = { compartir(c, uri, "video/mp4") }) { Text("Compartir") } },
+            confirmButton = { Button(onClick = cerrar) { Text("Listo") } },
             dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { hecho = null }) { Text("Seguir editando") }
-                    TextButton(onClick = cerrar) { Text("Listo") }
-                }
+                TextButton(onClick = { hecho = null }) { Text("Seguir editando") }
+                TextButton(onClick = { compartiendo = uri }) { Text("Compartir") }
             },
         )
     }

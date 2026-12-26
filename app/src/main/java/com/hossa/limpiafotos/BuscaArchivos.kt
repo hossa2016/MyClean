@@ -63,17 +63,34 @@ object BuscaArchivos {
      */
     fun repetidos(raices: List<File>, seguir: () -> Boolean = { true }): List<Archivo> {
         val salida = mutableListOf<Archivo>()
-        val porPeso = buscar(raices, 1000, seguir).filter { it.tipo in sirven && !it.esCopiaDeWhatsApp }
+        val porPeso = buscar(raices, 1000, seguir).filter { it.tipo in sirven && !it.esCopiaDeWhatsApp && "Voice Notes" !in it.ruta }
             .groupBy { it.peso }.values.filter { it.size > 1 }
         for (g in porPeso) {
             if (!seguir()) return emptyList()
-            g.groupBy { resumen(File(it.ruta), seguir) }.forEach { (r, iguales) ->
+            // Primero el principio y el final: casi siempre basta para saber que son distintos.
+            val posibles = g.groupBy { muestra(File(it.ruta)) }.filter { (k, x) -> k != null && x.size > 1 }.values
+            for (p in posibles) p.groupBy { resumen(File(it.ruta), seguir) }.forEach { (r, iguales) ->
                 if (r == null || iguales.size < 2) return@forEach
-                val orden = iguales.sortedWith(compareBy({ "/com.whatsapp" in it.ruta || "/WhatsApp" in it.ruta }, { it.fecha }, { it.ruta }))
+                val orden = iguales.sortedWith(compareBy({ "/com.whatsapp" in it.ruta || "/WhatsApp" in it.ruta },
+                    // «factura.pdf» antes que «factura (1).pdf».
+                    { Regex(" ?\\(\\d+\\)\\.").containsMatchIn(it.nombre) }, { it.fecha }, { it.ruta }))
                 salida += orden.drop(1).map { it.copy(igualA = orden.first().ruta) }
             }
         }
         return salida.sortedByDescending { it.peso }
+    }
+
+    private fun muestra(f: File): String? = try {
+        java.io.RandomAccessFile(f, "r").use { r ->
+            val b = ByteArray(minOf(65536L, r.length()).toInt())
+            r.readFully(b)
+            val fin = ByteArray(b.size)
+            r.seek(r.length() - fin.size)
+            r.readFully(fin)
+            "${b.contentHashCode()}:${fin.contentHashCode()}"
+        }
+    } catch (e: Exception) {
+        null
     }
 
     private fun resumen(f: File, seguir: () -> Boolean): String? = try {

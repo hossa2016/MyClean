@@ -41,7 +41,10 @@ class MainActivity : ComponentActivity() {
             yaPedido = true
         }
 
-    private val pedirLugar = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private val pedirLugar = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        getSharedPreferences("limpia", MODE_PRIVATE).edit().putBoolean("pidio_ubicacion", true).apply()
+    }
+    private var pidiendoLugar = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,6 +53,7 @@ class MainActivity : ComponentActivity() {
             Recibidos.limpiar(this)
             abrirPantalla(intent)
             // Restos de un escaneo o un video que Android cortó a la mitad.
+            kotlin.concurrent.thread { SinUbicacion.limpiarViejas(applicationContext) }
             java.io.File(cacheDir, "paginas").deleteRecursively()
             if (!modelo.compresor.trabajando) java.io.File(cacheDir, "comprimiendo.mp4").delete()
         }
@@ -85,11 +89,20 @@ class MainActivity : ComponentActivity() {
             } else {
                 IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             }
-            modelo.recibir(uris)
+            modelo.conCuidado { modelo.recibir(uris) }
             return
         }
         val nombre = intent.getStringExtra("pantalla") ?: return
-        Pantalla.entries.firstOrNull { it.name == nombre }?.let { modelo.pantalla = it }
+        Pantalla.entries.firstOrNull { it.name == nombre }?.let {
+            if (it == modelo.pantalla && it != Pantalla.Guiada) return
+            modelo.conCuidado {
+                modelo.editando = null
+                modelo.cortandoVideo = null
+                // Desde el aviso o el widget siempre empieza por el principio.
+                if (it == Pantalla.Guiada) modelo.empezarGuia()
+                modelo.pantalla = it
+            }
+        }
     }
 
     override fun onResume() {
@@ -144,7 +157,9 @@ class MainActivity : ComponentActivity() {
     private fun pedirUbicacion() {
         val ajustes = getSharedPreferences("limpia", MODE_PRIVATE)
         if (tiene(Manifest.permission.ACCESS_MEDIA_LOCATION) || ajustes.getBoolean("pidio_ubicacion", false)) return
-        ajustes.edit().putBoolean("pidio_ubicacion", true).apply()
+        // Android pausa la app mientras pregunta: sin esto preguntaría dos veces.
+        if (pidiendoLugar) return
+        pidiendoLugar = true
         pedirLugar.launch(Manifest.permission.ACCESS_MEDIA_LOCATION)
     }
 

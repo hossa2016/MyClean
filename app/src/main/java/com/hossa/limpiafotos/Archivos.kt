@@ -1,5 +1,7 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -32,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -205,7 +206,7 @@ fun Archivos(
             if (marcados.isNotEmpty()) {
                 TextButton(onClick = { marcados = emptySet() }) { Text("Ninguno") }
             } else if ((tipo != null || enviados || viejos || fuente == Fuente.Repetidos) && lista.isNotEmpty()) {
-                TextButton(onClick = { marcados = lista.mapTo(HashSet()) { it.ruta } }) { Text("Todos") }
+                TextButton(onClick = { marcados = lista.mapTo(HashSet()) { it.ruta } }) { Text("Marcar todo") }
             }
         },
         abajo = {
@@ -221,50 +222,44 @@ fun Archivos(
         if (!acceso) {
             PedirAccesoTotal(relleno)
         } else {
-            Column(Modifier.fillMaxSize().padding(relleno.soloArriba())) {
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(tipo == null, { tipo = null }, { Text("Todos") })
-                    val grupos = remember(todos) {
-                        todos.orEmpty().groupBy { it.grupo }.mapValues { (_, g) -> g.sumOf { it.peso } }
-                            .entries.sortedByDescending { it.value }
+            val grupos = remember(todos) {
+                todos.orEmpty().groupBy { it.grupo }.mapValues { (_, g) -> g.sumOf { it.peso } }.entries.sortedByDescending { it.value }
+            }
+            // La cabecera se desplaza con la lista: fija, se comía media pantalla.
+            LazyColumn(Modifier.fillMaxSize().padding(relleno.soloArriba()), contentPadding = relleno.alFondo()) {
+                item(key = "filtros") {
+                    if (grupos.size > 1) Row(
+                        Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(tipo == null, { tipo = null }, { Text("Todo tipo") })
+                        grupos.forEach { (g, b) -> FilterChip(tipo == g, { tipo = g }, { Text("$g · ${peso(b)}") }) }
                     }
-                    grupos.forEach { (g, b) ->
-                        FilterChip(tipo == g, { tipo = g }, { Text("$g · ${peso(b)}") })
+                    if (fuente == Fuente.WhatsApp) Row(
+                        Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(enviados, { enviados = !enviados }, { Text("Enviados") })
+                        FilterChip(viejos, { viejos = !viejos }, { Text("Más de 6 meses") })
                     }
+                    if (enviados) Apagado(
+                        "Lo que enviaste suele seguir en tu galería, pero no siempre: mira antes de quitar.",
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                    if (fuente == Fuente.Repetidos) Apagado(
+                        "Aquí salen solo las copias que sobran. Una igual se queda en su carpeta.",
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                    Ordenar(criterio, Criterio.basicos + Criterio.Nombre, ordenarPor)
+                    Apagado(
+                        if (todos == null) if (fuente == Fuente.Repetidos) "Comparando archivos…" else "Buscando archivos…"
+                        else if (lista.isEmpty()) if (fuente == Fuente.Repetidos) "No hay documentos repetidos" else "No hay nada con esos filtros"
+                        else "${cuantos(lista.size, "archivo", "archivos")} · ${peso(lista.sumOf { it.peso })}",
+                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
                 }
-                if (fuente == Fuente.WhatsApp) Row(
-                    Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    FilterChip(enviados, { enviados = !enviados }, { Text("Enviados") })
-                    FilterChip(viejos, { viejos = !viejos }, { Text("Más de 6 meses") })
-                }
-                if (enviados) Apagado(
-                    "Lo que enviaste suele seguir en tu galería, pero no siempre: mira antes de quitar.",
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-                if (fuente == Fuente.Repetidos) Apagado(
-                    "Aquí salen solo las copias que sobran. Una igual se queda en su carpeta.",
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-                Ordenar(criterio, Criterio.basicos + Criterio.Nombre, ordenarPor)
-                Text(
-                    if (todos != null && lista.isEmpty()) ""
-                    else if (todos == null) if (fuente == Fuente.Repetidos) "Comparando archivos…" else "Buscando archivos…"
-                    else "${lista.size} archivos · ${Formatter.formatShortFileSize(c, lista.sumOf { it.peso })}",
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (todos != null && lista.isEmpty()) Vacio(
-                    PaddingValues(0.dp), if (fuente == Fuente.Repetidos) "No hay documentos repetidos" else "No hay nada con esos filtros",
-                )
-                else LazyColumn(Modifier.weight(1f), contentPadding = relleno.alFondo()) {
-                    items(lista, key = { it.ruta }) { a ->
-                        FilaArchivo(a, a.ruta in marcados, { verArchivo(c, a.ruta, a.nombre) }) {
-                            marcados = if (a.ruta in marcados) marcados - a.ruta else marcados + a.ruta
-                        }
+                items(lista, key = { it.ruta }) { a ->
+                    FilaArchivo(a, a.ruta in marcados, { verArchivo(c, a.ruta, a.nombre) }) {
+                        marcados = if (a.ruta in marcados) marcados - a.ruta else marcados + a.ruta
                     }
                 }
             }
@@ -303,7 +298,7 @@ fun ArchivosTirados(modelo: Modelo, arriba: @Composable () -> Unit) {
         acciones = {
             if (todos.isNotEmpty()) TextButton(onClick = {
                 marcados = if (elegidos.size == todos.size) emptySet() else todos.mapTo(HashSet()) { it.clave }
-            }) { Text(if (elegidos.size == todos.size) "Ninguno" else "Todos") }
+            }) { Text(if (elegidos.size == todos.size) "Ninguno" else "Marcar todo") }
         },
         abajo = {
             if (elegidos.isNotEmpty()) BarraElegidas(elegidos(elegidos.size, elegidos.sumOf { it.peso })) {
@@ -327,7 +322,7 @@ fun ArchivosTirados(modelo: Modelo, arriba: @Composable () -> Unit) {
                     items(todos, key = { it.clave }) { e ->
                         val a = remember(e.clave) {
                             Archivo(
-                                e.archivo.path, e.nombre, "Estaba en ${File(e.original).parentFile?.name.orEmpty()}", e.peso,
+                                e.archivo.path, e.nombre, "Estaba en ${nombreCarpeta(File(e.original).parentFile?.name.orEmpty())}", e.peso,
                                 if (e.fecha == Long.MAX_VALUE) System.currentTimeMillis() else e.fecha, Tipo.de(e.nombre),
                             )
                         }
@@ -347,10 +342,10 @@ fun ArchivosTirados(modelo: Modelo, arriba: @Composable () -> Unit) {
 }
 
 @Composable
-fun BorrarParaSiempre(cuantos: Int, bytes: Long, cancelar: () -> Unit, borrar: () -> Unit) = AlertDialog(
+fun BorrarParaSiempre(n: Int, bytes: Long, cancelar: () -> Unit, borrar: () -> Unit) = AlertDialog(
     onDismissRequest = cancelar,
     title = { Text("¿Borrar para siempre?") },
-    text = { Text("$cuantos archivos, ${peso(bytes)}. Esto ya no se puede deshacer.") },
+    text = { Text("${cuantos(n, "archivo", "archivos")}, ${peso(bytes)}. Esto ya no se puede deshacer.") },
     confirmButton = { TextButton(onClick = borrar, colors = textoRojo()) { Text("Borrar") } },
     dismissButton = { TextButton(onClick = cancelar) { Text("Cancelar") } },
 )
@@ -370,10 +365,10 @@ private fun haceCuanto(fecha: Long): String {
 private fun FilaArchivo(a: Archivo, marcado: Boolean, ver: (() -> Unit)?, alternar: () -> Unit) {
     val c = LocalContext.current
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = alternar).padding(horizontal = 8.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().toggleable(marcado, role = Role.Checkbox) { alternar() }.padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Checkbox(marcado, { alternar() })
+        Checkbox(marcado, null, Modifier.padding(12.dp))
         if (a.tipo == Tipo.Fotos || a.tipo == Tipo.Videos) {
             val mini by produceState<ImageBitmap?>(null, a.ruta) { value = Miniaturas.deArchivo(a) }
             Box(
@@ -384,10 +379,11 @@ private fun FilaArchivo(a: Archivo, marcado: Boolean, ver: (() -> Unit)?, altern
         Column(Modifier.weight(1f)) {
             Text(a.nombre, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
-                a.igualA?.let { "Igual a ${File(it).parentFile?.name}/${File(it).name}" } ?: a.carpeta.ifEmpty { "Carpeta principal" },
+                a.igualA?.let { "Se queda: ${File(it).name}, en ${nombreCarpeta(File(it).parentFile?.name.orEmpty())}" }
+                    ?: if (a.carpeta.startsWith("Estaba en")) a.carpeta else lugarLegible(a.carpeta),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
+                maxLines = if (a.igualA != null) 3 else 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(

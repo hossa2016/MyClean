@@ -51,6 +51,10 @@ jobs:
   # Aparte y sin herramientas de terceros: es el único paso que puede escribir en el repositorio.
   publicar:
     needs: build
+    # Solo desde main, y de a uno: una compilación vieja no puede pisar a la nueva.
+    if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: publicar
     runs-on: ubuntu-latest
     permissions:
       contents: write

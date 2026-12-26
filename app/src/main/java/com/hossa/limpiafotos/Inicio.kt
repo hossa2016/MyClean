@@ -1,5 +1,7 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.selection.toggleable
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.setValue
@@ -210,7 +212,7 @@ private fun LazyListScope.limpiar(modelo: Modelo, parcial: Boolean, pedirAcceso:
     }
     item(key = "tarjetas") {
         val r = modelo.resumen
-        val analizando = modelo.avance != null
+        val analizando by remember { derivedStateOf { modelo.avance != null } }
         val sobran = remember(modelo.duplicadas) { modelo.duplicadas.flatMap { it.drop(1) } }
         val porRevisar = remember(modelo.medios, modelo.conservadas, modelo.marcadas) { modelo.porRevisar() }
         // Solo sale lo que tiene algo: una tarjeta vacía estorba.
@@ -241,7 +243,7 @@ private fun LazyListScope.limpiar(modelo: Modelo, parcial: Boolean, pedirAcceso:
             Fila(Iconos.chat, Tonos.fotos, "WhatsApp", "Fotos, videos, audios y stickers", ir(Pantalla.WhatsApp))
             Fila(Iconos.comprimir, Tonos.videos, "Comprimir videos", "Pesan menos sin borrarlos", ir(Pantalla.Comprimir))
             Fila(Iconos.carpeta, Tonos.apps, "Archivos pesados", "Del más pesado al más liviano", ir(Pantalla.Archivos))
-            Fila(Iconos.copiar, Tonos.videos, "Documentos repetidos", "PDF y archivos bajados varias veces", ir(Pantalla.Repetidos))
+            Fila(Iconos.copiar, Tonos.videos, "Documentos repetidos", "PDF y otros bajados varias veces", ir(Pantalla.Repetidos))
             Fila(
                 Iconos.apps, Tonos.fotos, "Apps sin usar", "Las que no abres hace 30 días", ir(Pantalla.SinUsar),
                 ultima = modelo.papelera.size + modelo.archivosTirados.size > 0,
@@ -445,7 +447,7 @@ private fun Aviso(modelo: Modelo) {
         else modelo.cambiarRecordatorio(si)
     }
     Row(
-        Modifier.fillMaxWidth().clickable { cambiar(!modelo.recordar) }
+        Modifier.fillMaxWidth().toggleable(modelo.recordar, role = Role.Switch) { cambiar(it) }
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -454,6 +456,6 @@ private fun Aviso(modelo: Modelo) {
             Text("Recordatorio semanal", fontWeight = FontWeight.SemiBold)
             Apagado("Solo si hay más de 300 MB por limpiar")
         }
-        Switch(modelo.recordar, { cambiar(it) })
+        Switch(modelo.recordar, null)
     }
 }

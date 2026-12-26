@@ -167,12 +167,16 @@ object Codigos {
 
     /** Los campos de «WIFI:S:casa;T:WPA;P:clave;;», sin las barras que protegen los signos. */
     fun wifi(t: String): Map<String, String> =
-        Regex("([A-Z]):((?:\\\\.|[^;\\\\])*);").findAll(t.trim().drop(5))
-            .associate { it.groupValues[1] to it.groupValues[2].replace(Regex("\\\\(.)"), "$1") }
+        LinkedHashMap<String, String>().also { r ->
+            // Si un campo se repite vale el primero: es el que se muestra en pantalla.
+            Regex("([A-Z]):((?:\\\\.|[^;\\\\])*);").findAll(t.trim().drop(5)).forEach { x ->
+                if (x.groupValues[1] !in r) r[x.groupValues[1]] = x.groupValues[2].replace(Regex("\\\\(.)"), "$1")
+            }
+        }
 
     /** La parte de la dirección que dice de quién es: «malo.com» en «bancolombia.com.co.malo.com». */
     fun dueno(sitio: String): String {
-        val p = sitio.split('.')
+        val p = sitio.trimEnd('.').split('.')
         val doble = p.size > 2 && p.last().length == 2 && p[p.size - 2] in setOf("com", "co", "gov", "gob", "edu", "org", "net", "ac", "mil")
         return p.takeLast(if (doble) 3 else 2).joinToString(".")
     }
@@ -180,7 +184,7 @@ object Codigos {
     fun entender(texto: String): Codigo {
         val t = texto.trim()
         if (t.startsWith("WIFI:", true)) {
-            val red = Regex("(?:^|;)S:((?:\\\\.|[^;])*)").find(t.drop(5))?.groupValues?.get(1)?.replace(Regex("\\\\(.)"), "$1")
+            val red = wifi(t)["S"]
             return Codigo(t, TipoCodigo.Wifi, "Red Wi-Fi: ${red ?: "sin nombre"}", null)
         }
         // Muchos menús impresos traen la dirección sin https.

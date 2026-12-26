@@ -5,7 +5,8 @@ import java.util.UUID
 
 class EnPapelera(val clave: String, val original: String, val fecha: Long, val archivo: File) {
     val nombre get() = original.substringAfterLast('/')
-    val peso get() = archivo.length()
+    // Se mide una vez: preguntarle al disco en cada dibujo frena la pantalla si hay miles.
+    val peso = archivo.length()
 }
 
 /**
@@ -20,11 +21,11 @@ class PapeleraArchivos(private val raices: List<File>) {
         val raiz = raices.filter { f.path.startsWith(it.path + "/") }.maxByOrNull { it.path.length } ?: return false
         val dir = carpeta(raiz)
         if (!f.isFile || (!dir.isDirectory && !dir.mkdirs())) return false
-        File(dir, ".nomedia").createNewFile()
         val clave = UUID.randomUUID().toString()
         val nota = File(dir, "$clave.nota")
         val destino = File(dir, "$clave.dato")
         return try {
+            File(dir, ".nomedia").createNewFile()
             // La nota va primero: nunca queda un archivo movido sin saber de dónde salió.
             nota.writeText("$ahora\n${f.path}")
             f.renameTo(destino).also { if (!it) nota.delete() }
@@ -67,7 +68,15 @@ class PapeleraArchivos(private val raices: List<File>) {
     fun borrar(e: EnPapelera): Boolean = e.archivo.delete().also { if (it) nota(e).delete() }
 
     /** Quita lo que lleva más de 30 días, igual que la papelera de Android. */
-    fun caducar(ahora: Long) = lista().filter { ahora - it.fecha > 30L * 86_400_000 }.forEach { borrar(it) }
+    fun vigentes(ahora: Long): List<EnPapelera> {
+        val (viejos, siguen) = lista().partition { ahora - it.fecha > 30L * 86_400_000 }
+        viejos.forEach { borrar(it) }
+        return siguen
+    }
+
+    fun caducar(ahora: Long) {
+        vigentes(ahora)
+    }
 
     private fun nota(e: EnPapelera) = File(e.archivo.parentFile, "${e.clave}.nota")
 

@@ -1,5 +1,16 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.ui.window.Dialog
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Column
@@ -367,3 +378,71 @@ fun LetraContenida(tope: Float = 1.2f, contenido: @Composable () -> Unit) {
     val d = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(d.density, min(d.fontScale, tope)), contenido)
 }
+
+/** Qué trabajo se perdería si la pantalla cambiara ahora mismo; null = nada. */
+object SinGuardar {
+    var que by mutableStateOf<String?>(null)
+}
+
+/** Mientras [si], salir de aquí por un atajo, el widget o «Compartir» pregunta primero. */
+@Composable
+fun AvisarSiSale(que: String, si: Boolean) = DisposableEffect(que, si) {
+    if (si) SinGuardar.que = que
+    onDispose { if (SinGuardar.que == que) SinGuardar.que = null }
+}
+
+/** Diálogo de cristal. Mismo nombre que el de Material, para que toda la app use este. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AlertDialog(
+    onDismissRequest: () -> Unit, confirmButton: @Composable () -> Unit, modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null, title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null, desplazar: Boolean = true,
+) = Dialog(onDismissRequest) {
+    val forma = RoundedCornerShape(30.dp)
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+        Column(
+            modifier.fillMaxWidth().clip(forma).background(Color(0xFF0B1110))
+                .background(Brush.radialGradient(listOf(Tonos.fotos.copy(alpha = .28f), Color.Transparent), Offset.Zero, 700f))
+                .cristal(forma).padding(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 18.dp),
+        ) {
+            if (title != null) CompositionLocalProvider(
+                LocalTextStyle provides MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            ) { title() }
+            if (text != null) Box(
+                Modifier.weight(1f, fill = false).padding(top = 12.dp)
+                    .then(if (desplazar) Modifier.verticalScroll(rememberScrollState()) else Modifier),
+            ) { CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.bodyLarge) { text() } }
+            FlowRow(
+                Modifier.fillMaxWidth().padding(top = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                dismissButton?.invoke()
+                confirmButton()
+            }
+        }
+    }
+}
+
+/** Texto con flecha que abre una lista para elegir. */
+@Composable
+fun Desplegable(texto: String, opciones: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier) {
+    var abierto by remember { mutableStateOf(false) }
+    Box(modifier) {
+        TextButton(onClick = { abierto = true }) {
+            Text(texto, maxLines = 1)
+            Icon(Icons.Filled.ArrowDropDown, "Elegir")
+        }
+        DropdownMenu(abierto, { abierto = false }) {
+            opciones.forEach { (t, hacer) ->
+                DropdownMenuItem({ Text(t) }, {
+                    abierto = false
+                    hacer()
+                })
+            }
+        }
+    }
+}
+
+fun cuantos(n: Int, uno: String, varios: String) = if (n == 1) "1 $uno" else "$n $varios"

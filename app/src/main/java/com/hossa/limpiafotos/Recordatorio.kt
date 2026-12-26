@@ -1,5 +1,8 @@
 package com.hossa.limpiafotos
 
+import java.io.File
+import android.provider.MediaStore
+import android.os.Environment
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -26,13 +29,25 @@ class Recordatorio(contexto: Context, parametros: WorkerParameters) : CoroutineW
                 val hace30 = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(30)
                 Biblioteca.leer(r, papelera = true).sumOf { it.peso } +
                     Biblioteca.leer(r).filter { it.esCaptura && it.momento < hace30 }.sumOf { it.peso } +
-                    c.getSharedPreferences("limpia", Context.MODE_PRIVATE).getLong("copias", 0)
+                    copias(c) +
+                    if (!Environment.isExternalStorageManager()) 0L
+                    // De paso se va lo que ya cumplió 30 días, aunque nadie abra la app.
+                    else PapeleraArchivos(raices(c)).vigentes(System.currentTimeMillis()).sumOf { it.peso }
             }
         } catch (e: Exception) {
             return Result.success() // Sin permiso de fotos no hay nada que avisar.
         }
         if (bytes >= MINIMO) avisar(c, bytes)
         return Result.success()
+    }
+
+    /** Copias del último análisis que hoy siguen en la galería y sin cambios. */
+    private fun copias(c: Context): Long = try {
+        val hay = Biblioteca.leer(c.contentResolver).associateBy { it.id }
+        val r = AnalisisGuardado.leer(File(c.filesDir, "analisis.txt").readText(), MediaStore.getVersion(c))
+        r?.exactas.orEmpty().sumOf { g -> g.mapNotNull { id -> hay[id]?.takeIf { it.firma == r!!.todas[id] } }.drop(1).sumOf { it.peso } }
+    } catch (e: Exception) {
+        0L
     }
 
     companion object {

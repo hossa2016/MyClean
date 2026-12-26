@@ -97,6 +97,8 @@ object Iconos {
     val enviar = linea("enviar", "M12,15V4M8,7.5L12,3.5L16,7.5M6,11H4.5V20H19.5V11H18")
     val casilla = linea("casilla", "M4.5,4.5H19.5V19.5H4.5ZM8,12L11,15L16.5,9")
     val reproducir = linea("reproducir", "M8.5,5.5V18.5L19,12Z")
+    val casillaVacia = linea("casillaVacia", "M4.5,4.5H19.5V19.5H4.5Z")
+    val puntos = linea("puntos", "M6,12H6.01M12,12H12.01M18,12H18.01")
     val mas = linea("mas", "M12,5V19M5,12H19")
     val basura = linea("basura", "M4.5,7H19.5M9.5,7V4.5H14.5V7M6.5,7L7.3,19.5H16.7L17.5,7M10.5,10.5V16M13.5,10.5V16")
     val fondo = linea("fondo", "M5.5,6H18.5A2,2 0 0 1 20.5,8V16A2,2 0 0 1 18.5,18H5.5A2,2 0 0 1 3.5,16V8A2,2 0 0 1 5.5,6ZM9,15L12,9L15,15M10,13H14")

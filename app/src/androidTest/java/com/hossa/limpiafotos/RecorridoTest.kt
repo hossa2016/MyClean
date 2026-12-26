@@ -97,7 +97,7 @@ class RecorridoTest {
                 val qr = Bitmap.createBitmap(420, 420, Bitmap.Config.ARGB_8888)
                 for (y in 0 until 420) for (x in 0 until 420) qr.setPixel(x, y, if (m[x, y]) oscuro else claro)
                 Canvas(b).apply { rotate(17f, 450f, 450f); drawBitmap(qr, 240f, 240f, null) }
-                anotar("QR $nombre: ${leerCodigo(b) == texto}")
+                exigir("QR $nombre", leerCodigo(b) == texto)
             }
             val hoja = Bitmap.createBitmap(900, 1200, Bitmap.Config.ARGB_8888)
             hoja.eraseColor(Color.rgb(70, 55, 45))
@@ -139,7 +139,7 @@ class RecorridoTest {
             Thread.sleep(1000)
             foto("64_documento")
             tocar("Crear PDF")
-            anotar("escaneo a PDF: ${d.wait(Until.hasObject(By.text("PDF creado")), 30000)}")
+            exigir("escaneo a PDF", d.wait(Until.hasObject(By.text("PDF creado")), 30000))
             tocar("Listo")
         }
         paso("copia privada") {
@@ -153,8 +153,8 @@ class RecorridoTest {
             val uri = r.query(
                 android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, arrayOf("_id"), "_display_name like '%.lfcopia'", null, null,
             )!!.use { it.moveToFirst(); android.content.ContentUris.withAppendedId(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, it.getLong(0)) }
-            anotar("contraseña mala: " + try { cofre.importar(uri, "otra") { }; "ENTRÓ" } catch (e: IllegalStateException) { e.message })
-            anotar("recuperadas: ${cofre.importar(uri, "mi clave larga") { }}; otra vez: ${cofre.importar(uri, "mi clave larga") { }}")
+            exigir("contraseña mala rechazada", try { cofre.importar(uri, "otra") { }; false } catch (e: IllegalStateException) { true })
+            exigir("recuperadas 2 y luego ninguna", cofre.importar(uri, "mi clave larga") { } == Pair(2, 0) && cofre.importar(uri, "mi clave larga") { } == Pair(0, 2))
             val v = cofre.lista().first { it.esVideo }
             val l = cofre.lector(v)
             val mr = android.media.MediaMetadataRetriever()
@@ -171,7 +171,7 @@ class RecorridoTest {
             val gps = Biblioteca.leer(r).first { it.nombre.startsWith("gps") }
             val lugar = FloatArray(2)
             r.openInputStream(conUbicacion(c, gps.uri))!!.use { android.media.ExifInterface(it).getLatLong(lugar) }
-            anotar("ubicación tras esconder y devolver: ${lugar.toList()}")
+            exigir("ubicación tras esconder y devolver ${lugar.toList()}", kotlin.math.abs(lugar[0] - 4.6097f) < .001f)
         }
         paso("archivos") {
             val f = File("/sdcard/Download/viejo.zip")
@@ -180,14 +180,14 @@ class RecorridoTest {
             tocar("viejo.zip")
             tocar("A la papelera")
             Thread.sleep(1500)
-            anotar("zip fuera de su carpeta: ${!f.exists()}")
+            exigir("zip fuera de su carpeta", !f.exists())
             ir(Pantalla.Papelera)
             tocar("Archivos ·")
             foto("65_papelera_archivos")
-            tocar("Todos")
+            tocar("Marcar todo")
             tocar("Restaurar")
             Thread.sleep(1500)
-            anotar("zip de vuelta: ${f.exists()} ${f.length()}")
+            exigir("zip de vuelta", f.length() == 12_000_000L)
         }
         paso("desmarcar") {
             ir(Pantalla.Duplicadas)
@@ -196,14 +196,31 @@ class RecorridoTest {
             Thread.sleep(500)
             enModelo { it.analizar() }
             Thread.sleep(6000)
-            anotar("copias marcadas: $antes; tras quitar la marca y analizar otra vez: ${marcadas(Pantalla.Duplicadas)}")
+            exigir("copias marcadas ${antes?.size}; tras quitar la marca y analizar otra vez, ninguna", marcadas(Pantalla.Duplicadas)?.isEmpty())
             val primera = enModelo { m -> m.duplicadas.first()[1].also { m.alternar(Pantalla.Duplicadas, it) } }
-            anotar("vuelve a marcarse a mano: ${primera!!.id in marcadas(Pantalla.Duplicadas)!!}")
-            enModelo { m -> m.duplicadas.flatMap { it.drop(1) }.filter { it.id !in m.marcadasEn(Pantalla.Duplicadas) }.forEach { m.alternar(Pantalla.Duplicadas, it) } }
+            exigir("vuelve a marcarse a mano", primera!!.id in marcadas(Pantalla.Duplicadas)!!)
+frescos()
+            tocar("Ninguna")
+            tocar("Todas")
+            exigir("«Todas» marca las que sobran", marcadas(Pantalla.Duplicadas)?.size == antes?.size)
+            // Otra app cambia por dentro una de las copias: deja de ser copia y no se puede ir.
+            val b = enModelo { m -> m.duplicadas.last()[1] }!!
+            val f = File("/sdcard/${b.carpeta}${b.nombre}")
+            f.appendBytes(ByteArray(500) { 1 })
+            f.setLastModified(System.currentTimeMillis())
+            android.media.MediaScannerConnection.scanFile(c, arrayOf(f.path), null, null)
+            Thread.sleep(3000)
+            enModelo { it.recargar() }
+            Thread.sleep(7000)
+            exigir("la copia que cambió ya no está marcada", b.id !in marcadas(Pantalla.Duplicadas)!!)
+            exigir("y salió de su grupo", enModelo { m -> m.duplicadas.flatten().none { it.id == b.id } })
         }
         paso("guiada") {
             ir(Pantalla.Guiada)
-            Thread.sleep(1500)
+            Thread.sleep(2500)
+            foto("69_guia_whatsapp")
+            tocar("Saltar")
+            Thread.sleep(800)
             foto("66_guia_copias")
             tocar("A la papelera")
             permitir()
@@ -211,16 +228,19 @@ class RecorridoTest {
             tocar("Seguir")
             Thread.sleep(800)
             foto("68_guia_capturas")
-            tocar("Saltar")
-            tocar("Saltar")
-            Thread.sleep(1500)
-            repeat(2) { frescos(); if (d.hasObject(By.text("Videos grandes")) || d.hasObject(By.text("Fotos borrosas"))) tocar("Saltar"); Thread.sleep(700) }
-            foto("69_guia_whatsapp")
-            tocar("Saltar")
+            exigir("la guía marca las capturas viejas", marcadas(Pantalla.Capturas)?.isNotEmpty())
+            d.pressBack()
             Thread.sleep(800)
-            foto("69b_guia_papelera")
-            tocar("Saltar")
-            Thread.sleep(800)
+            exigir("volver con el gesto quita esas marcas", marcadas(Pantalla.Capturas)?.isEmpty())
+            exigir("y la guía queda en el principio", enModelo { it.pasoGuia } == 0)
+            ir(Pantalla.Guiada)
+            for (i in 1..8) {
+                Thread.sleep(1200)
+                frescos()
+                if (d.hasObject(By.text("Vaciar la papelera"))) foto("69b_guia_papelera")
+                if (d.hasObject(By.text("Todo revisado"))) break
+                (d.findObject(By.text("Saltar")) ?: d.findObject(By.text("Seguir")))?.click()
+            }
             foto("69c_guia_fin")
             ir(Pantalla.Recuerdos)
             foto("69d_recuerdos")
@@ -286,6 +306,12 @@ class RecorridoTest {
             Thread.sleep(2500)
             foto("71_editor")
             tocar("Mejorar foto")
+            Thread.sleep(2000)
+            ir(Pantalla.Capturas)
+            exigir("avisa que hay cambios sin guardar", d.wait(Until.hasObject(By.text("Tienes algo sin guardar")), 5000))
+            foto("98_sin_guardar")
+            tocar("Quedarme aquí")
+            exigir("y el editor sigue abierto", enModelo { it.editando != null })
             d.takeScreenshot(File(dir, "71b_barrido.png"), 0.5f, 90)
             d.takeScreenshot(File(dir, "71c_barrido.png"), 0.5f, 90)
             Thread.sleep(1500)
@@ -354,7 +380,7 @@ class RecorridoTest {
                 d.findObject(By.text("Dejar las dos"))?.click()
                 Thread.sleep(700)
             }
-            anotar("tras «Dejar las dos»: ${marcadas(Pantalla.Parecidas)}")
+            exigir("tras «Dejar las dos» no queda ninguna marcada", marcadas(Pantalla.Parecidas)?.isEmpty())
         }
         paso("mapa") {
             ir(Pantalla.Mapa)
@@ -382,7 +408,7 @@ class RecorridoTest {
                 val m = android.media.MediaMetadataRetriever().apply { setDataSource(c, conUbicacion(c, v.uri)) }
                 anotar("ubicación en ${v.nombre}: ${m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_LOCATION)}")
             }
-            tocar("Quitar")
+            tocar("Quitar los")
             foto("33_permiso")
             permitir()
         }
@@ -411,20 +437,48 @@ class RecorridoTest {
             anotar("marcada desde la vista grande: ${marcadas(Pantalla.Capturas)}")
             d.pressBack()
         }
+        paso("varias") {
+            ir(Pantalla.Capturas)
+            enModelo { m -> m.marcarTodas(Pantalla.Capturas, m.medios.filter { it.esCaptura }.take(3)) }
+            frescos()
+            d.wait(Until.findObject(By.desc("Más opciones")), 5000).click()
+            Thread.sleep(700)
+            foto("100_mas")
+            tocar("Convertir en PDF")
+            exigir("varias a PDF", d.wait(Until.hasObject(By.text("Tu documento")), 15000))
+            Thread.sleep(1200)
+            foto("101_varias_pdf")
+            d.pressBack()
+            Thread.sleep(800)
+            ir(Pantalla.Deslizar)
+            val todas = enModelo { it.porRevisar() }!!
+            enModelo { it.elegirGrupo("capturas") }
+            Thread.sleep(1200)
+            foto("102_grupo")
+            exigir("el grupo reduce lo que hay por revisar", enModelo { m -> m.porRevisar(m.enOrden()) }!! in 1 until todas)
+            anotar("grupos: ${enModelo { it.grupos().map { g -> g.second } }}")
+            enModelo { it.elegirGrupo("todas") }
+            ir(Pantalla.Capturas)
+            frescos()
+            d.wait(Until.findObjects(By.descContains(".png")), 5000).first().longClick()
+            Thread.sleep(1200)
+            tocar("Esconder")
+            foto("103_esconder")
+            exigir("explica antes de esconder", d.hasObject(By.text("¿Esconderla?")))
+            tocar("Cancelar")
+            d.pressBack()
+        }
         paso("repetidos") {
             ir(Pantalla.Repetidos)
             Thread.sleep(3000)
             foto("93_repetidos")
             val quedan = { File("/sdcard/Download").walk().filter { it.isFile && it.name.startsWith("factura") }.map { it.name }.sorted().toList() }
             anotar("facturas antes: ${quedan()}")
-            tocar("Todos")
-            frescos()
-            d.findObjects(By.text("Todos")).last().click()
-            Thread.sleep(500)
+            tocar("Marcar todo")
             tocar("A la papelera")
             Thread.sleep(2000)
             anotar("facturas después: ${quedan()}")
-            if (quedan().size != 1) fallos += "de las facturas repetidas debía quedar una"
+            exigir("queda la del nombre original", quedan() == listOf("factura.pdf"))
             ir(Pantalla.WhatsApp)
             Thread.sleep(2000)
             tocar("Enviados")
@@ -436,9 +490,21 @@ class RecorridoTest {
                 val antes = SinUbicacion.tiene(c, m)
                 val f = SinUbicacion.copia(c, m)
                 val copia = m.copy(uri = android.net.Uri.fromFile(f))
-                anotar("sin ubicación ${m.nombre}: antes $antes, después ${SinUbicacion.tiene(c, copia)}, pesa ${f.length()} de ${m.peso}")
-                if (SinUbicacion.tiene(c, copia)) fallos += "la copia de ${m.nombre} todavía dice dónde se tomó"
+                exigir("sin ubicación ${m.nombre}: antes $antes, pesa ${f.length()} de ${m.peso}", SinUbicacion.tiene(c, copia) == false)
             }
+            // Foto en movimiento: por fuera limpia, pero con un video pegado que dice el lugar.
+            val g = Biblioteca.leer(r).first { it.nombre.startsWith("gps") }
+            val v = Biblioteca.leer(r).first { it.nombre.startsWith("viaje") && SinUbicacion.tiene(c, it) == true }
+            val pegada = File(c.cacheDir, "pegada.jpg")
+            pegada.outputStream().use { s ->
+                SinUbicacion.copia(c, g).inputStream().use { it.copyTo(s) }
+                r.openInputStream(conUbicacion(c, v.uri))!!.use { it.copyTo(s) }
+            }
+            val mp = recienCreado(android.net.Uri.fromFile(pegada), "movimiento.jpg", false)
+            exigir("nota la ubicación del video pegado", SinUbicacion.tiene(c, mp) == true)
+            val lista = SinUbicacion.copia(c, mp)
+            exigir("y la quita", SinUbicacion.tiene(c, mp.copy(uri = android.net.Uri.fromFile(lista))) == false)
+            pegada.delete()
         }
         paso("recibir") {
             val m = Biblioteca.leer(c.contentResolver).first { it.nombre.startsWith("foto") }
@@ -447,9 +513,9 @@ class RecorridoTest {
             c.contentResolver.openInputStream(m.uri)!!.use { e -> f.outputStream().use { e.copyTo(it) } }
             // Lo propio de la app no se acepta como si viniera de otra.
             val propia = androidx.core.content.FileProvider.getUriForFile(c, "${c.packageName}.compartir", f)
-            anotar("rechaza rutas y archivos propios: ${Recibidos.abrir(c, listOf(propia, android.net.Uri.fromFile(f)), emptyList()).isEmpty()}")
-            anotar("reconoce la de la galería: ${Recibidos.abrir(c, listOf(m.uri), listOf(m)).single().id == m.id}")
-            anotar("abre una que no conoce: ${Recibidos.abrir(c, listOf(m.uri), emptyList()).single().let { it.id < 0 && it.peso == f.length() }}")
+            exigir("rechaza rutas y archivos propios", Recibidos.abrir(c, listOf(propia, android.net.Uri.fromFile(f)), emptyList()).isEmpty())
+            exigir("reconoce la de la galería una sola vez", Recibidos.abrir(c, listOf(m.uri, m.uri), listOf(m)).map { it.id } == listOf(m.id))
+            exigir("abre una que no conoce", Recibidos.abrir(c, listOf(m.uri), emptyList()).single().let { it.id < 0 && it.peso == f.length() })
             d.executeShellCommand("am start -a android.intent.action.SEND -t image/jpeg -n ${c.packageName}/.MainActivity --eu android.intent.extra.STREAM ${m.uri} --grant-read-uri-permission")
             Thread.sleep(3500)
             foto("95_recibido")
@@ -457,7 +523,7 @@ class RecorridoTest {
             Thread.sleep(3000)
             foto("96_recibido_pdf")
             tocar("Crear PDF")
-            anotar("PDF de lo compartido: ${d.wait(Until.hasObject(By.text("PDF creado")), 30000)}")
+            exigir("PDF de lo compartido", d.wait(Until.hasObject(By.text("PDF creado")), 30000))
             tocar("Listo")
             Thread.sleep(800)
             anotar("vuelve a lo compartido: ${enModelo { it.pantalla }}")
@@ -471,7 +537,7 @@ class RecorridoTest {
             d.swipe(d.displayWidth / 2, d.displayHeight * 7 / 10, d.displayWidth / 2, d.displayHeight * 2 / 10, 20)
             foto("52_telefono_fondo")
             tocar("Limpiar")
-            anotar("abre sin volver a comparar: ${enModelo { it.avance == null }}; guardado: ${File(c.filesDir, "analisis.txt").length()} bytes")
+            exigir("no está comparando otra vez", enModelo { it.avance == null })
         }
         paso("sin preguntas") {
             d.executeShellCommand("appops set ${c.packageName} MANAGE_MEDIA allow")
@@ -489,7 +555,17 @@ class RecorridoTest {
             anotar("pregunta la app antes de borrar: ${d.hasObject(By.text("¿Borrar para siempre?"))}")
             if (!d.hasObject(By.text("¿Borrar para siempre?"))) fallos += "borró para siempre sin preguntar"
             tocar("Cancelar")
-            anotar("al cancelar siguen en la papelera: ${Biblioteca.leer(c.contentResolver, papelera = true).size}")
+            exigir("al cancelar siguen en la papelera", Biblioteca.leer(c.contentResolver, papelera = true).size == 2)
+            enModelo { it.desmarcarTodas(Pantalla.Papelera) }
+            Thread.sleep(700)
+            foto("99_papelera_vaciar")
+            tocar("Vaciar todo")
+            tocar("Borrar todo")
+            Thread.sleep(4000)
+            foto("99b_vaciada")
+            exigir("la papelera quedó vacía, fotos y archivos", enModelo { it.papelera.isEmpty() && it.archivosTirados.isEmpty() })
+            d.click(d.displayWidth / 2, d.displayHeight / 2)
+            Thread.sleep(800)
             d.executeShellCommand("appops set ${c.packageName} MANAGE_MEDIA default")
         }
         paso("privada") {
@@ -504,7 +580,8 @@ class RecorridoTest {
             tocar("Esconder")
             Thread.sleep(3000)
             permitir()
-            anotar("tras esconder: ${d.wait(Until.hasObject(By.textStartsWith("2 guardadas")), 8000)}")
+            exigir("tras esconder", d.wait(Until.hasObject(By.textStartsWith("2 guardadas")), 8000))
+            foto("90b_privada_abierta")
             // Al salir de la app se tiene que cerrar sola.
             anotar("antes de salir, cerrada: ${cerrada()}")
             d.pressHome()
@@ -516,8 +593,9 @@ class RecorridoTest {
             // Salir mientras todavía está abriendo tampoco puede dejarla abierta.
             enModelo { it.abrirCofre(); it.cerrarCofre() }
             Thread.sleep(2500)
-            anotar("cerrada a mitad de abrir: ${cerrada()}")
-            anotar("al volver, cerrada: ${cerrada()}; botón Abrir a la vista: ${d.hasObject(By.text("Abrir"))}")
+            exigir("cerrada a mitad de abrir", cerrada())
+            exigir("al volver, cerrada", cerrada())
+            anotar("botón Abrir a la vista: ${d.hasObject(By.text("Abrir"))}")
             tocar("Abrir")
             Thread.sleep(2500)
             pin()
@@ -525,7 +603,7 @@ class RecorridoTest {
             Thread.sleep(1500)
             tocar("Marcar")
             tocar("Devolver a la galería")
-            anotar("tras devolver: ${d.wait(Until.hasObject(By.textStartsWith("1 guardada")), 8000)}")
+            exigir("tras devolver", d.wait(Until.hasObject(By.textStartsWith("1 guardada")), 8000))
             d.pressBack()
             Thread.sleep(800)
             d.executeShellCommand("locksettings clear --old 1234")
@@ -556,6 +634,12 @@ class RecorridoTest {
     /** UiAutomator guarda copias viejas de la pantalla; esto las bota. */
     private fun frescos() {
         InstrumentationRegistry.getInstrumentation().uiAutomation.clearCache()
+    }
+
+    /** Se anota siempre, y además hace fallar la prueba si no se cumple. */
+    private fun exigir(que: String, ok: Boolean?) {
+        anotar("$que: $ok")
+        if (ok != true) fallos += que
     }
 
     private fun anotar(t: String) = File(dir, "privada.txt").appendText(t + "\n")

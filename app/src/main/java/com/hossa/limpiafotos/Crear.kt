@@ -48,7 +48,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -161,8 +160,8 @@ fun ElegirVarias(
 }
 
 @Composable
-fun Trabajando(texto: String) {
-    BackHandler {}
+fun Trabajando(texto: String, volver: () -> Unit = {}) {
+    BackHandler(onBack = volver)
     Box(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = .75f)).clickable(enabled = false) {},
         contentAlignment = Alignment.Center,
@@ -181,12 +180,10 @@ fun Guardado(titulo: String, texto: String, compartir: () -> Unit, seguir: () ->
         onDismissRequest = seguir,
         title = { Text(titulo) },
         text = { Text(texto) },
-        confirmButton = { TextButton(onClick = compartir) { Text("Compartir") } },
+        confirmButton = { Button(onClick = listo) { Text("Listo") } },
         dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = seguir) { Text("Seguir editando") }
-                TextButton(onClick = listo) { Text("Listo") }
-            }
+            TextButton(onClick = seguir) { Text("Seguir editando") }
+            TextButton(onClick = compartir) { Text("Compartir") }
         },
     )
 }
@@ -275,6 +272,7 @@ fun Collage(modelo: Modelo) {
         }
     }
     val volver = { if (recibidas.isNotEmpty()) modelo.atras() else armando = false }
+    AvisarSiSale("el collage", guardado == null)
     BackHandler(onBack = volver)
     val lista = piezas
     val disenos = Mosaico.disenos(lista?.size ?: 2)
@@ -506,6 +504,7 @@ fun FotosAPdf(modelo: Modelo) {
     var elegidas by remember { mutableStateOf(recibidas) }
     var armando by remember { mutableStateOf(recibidas.isNotEmpty()) }
     var paginas by remember { mutableStateOf<List<Pagina>?>(null) }
+    var previas by remember { mutableStateOf<List<Pagina>>(emptyList()) }
     var cual by remember { mutableIntStateOf(0) }
     val dir = remember { java.io.File(c.cacheDir, "paginas/${java.util.UUID.randomUUID()}") }
     DisposableEffect(Unit) { onDispose { dir.deleteRecursively() } }
@@ -514,18 +513,25 @@ fun FotosAPdf(modelo: Modelo) {
         ElegirVarias(
             "Fotos a PDF", "Tócalas en el orden de las páginas. Máximo 50.", fotos, 1, 50, "Seguir", elegidas, modelo::atras,
         ) {
-            elegidas = it
-            paginas = null
+            if (it != elegidas) {
+                previas = paginas.orEmpty()
+                paginas = null
+                elegidas = it
+            }
             armando = true
         }
         return
     }
+    AvisarSiSale("las páginas del PDF", true)
     LaunchedEffect(elegidas) {
+        if (paginas != null) return@LaunchedEffect
+        // Las que siguen elegidas conservan lo que se les hizo, como enderezarlas.
+        val hechas = previas.associateBy { it.original }
         val r = mutableListOf<Pagina>()
         elegidas.forEachIndexed { i, m ->
             cual = i + 1
             try {
-                r += withContext(Dispatchers.Default) { paginaDe(c, dir, m.uri, false) }
+                r += hechas[m.uri] ?: withContext(Dispatchers.Default) { paginaSimple(c, m.uri) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -539,6 +545,6 @@ fun FotosAPdf(modelo: Modelo) {
     val lista = paginas
     if (lista == null) {
         Marco("Fotos a PDF", volver) { }
-        Trabajando("Foto $cual de ${elegidas.size}…")
-    } else Armar(modelo, "Fotos", dir, lista, false, volver, { paginas = it }, modelo::atras)
+        Trabajando("Foto $cual de ${elegidas.size}…", volver)
+    } else Armar(modelo, "Fotos", dir, lista, false, if (recibidas.isEmpty()) "Elegir otras fotos" else null, volver, { paginas = it }, modelo::atras)
 }

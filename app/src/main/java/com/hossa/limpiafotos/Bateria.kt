@@ -1,5 +1,6 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.foundation.layout.FlowRow
 import android.app.AppOpsManager
 import android.app.usage.NetworkStats
 import android.app.usage.NetworkStatsManager
@@ -236,6 +237,7 @@ internal fun PedirAccesoUso(relleno: PaddingValues) {
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun Bateria(volver: () -> Unit) {
     val c = LocalContext.current
@@ -287,10 +289,7 @@ fun Bateria(volver: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             item {
-                Row(
-                    Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Medida.entries.forEach { m -> FilterChip(medida == m, { medida = m }, { Text(m.texto) }) }
                 }
                 Spacer(Modifier.height(6.dp))
@@ -318,7 +317,7 @@ fun Bateria(volver: () -> Unit) {
                 ) { Text("Ver batería en Ajustes") }
             }
             if (lista == null) item { Text("Leyendo…") }
-            if (lista != null && lista.isEmpty()) item { Text("No hay datos para este periodo") }
+            if (lista != null && lista.isEmpty()) item { Text(if (porDia.sum() > 0) "Ninguna app pasó del mínimo ese día" else "No hay datos para este periodo") }
             items(lista.orEmpty(), key = { it.paquete }) { a ->
                 val v = medida.serie(a).en(dia)
                 FilaApp(a, texto(v), v.toFloat() / mayor) {

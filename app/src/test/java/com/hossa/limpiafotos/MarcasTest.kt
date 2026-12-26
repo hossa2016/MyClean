@@ -32,6 +32,7 @@ class MarcasTest {
     fun elDuenoDelEnlaceSeVe() {
         assertEquals("malo.com", Codigos.dueno("bancolombia.com.co.seguro.malo.com"))
         assertEquals("elcorral.com.co", Codigos.dueno("menu.elcorral.com.co"))
+        assertEquals("malo.com", Codigos.dueno("banco.malo.com."))
         assertTrue(Codigos.entender("https://bancolombia.com.co.seguro.malo.com/x").aviso!!.contains("malo.com"))
         assertNull(Codigos.entender("https://menu.elcorral.com.co/carta").aviso)
         assertNull(Codigos.entender("https://www.menu-elcorral.com/carta?mesa=4").aviso)
@@ -68,7 +69,7 @@ class GuardadosTest {
 
     @Test
     fun elAnalisisVaYVuelve() {
-        val a = AnalisisGuardado(setOf(1, 2, 3, 4), listOf(listOf(1, 2)), listOf(listOf(3, 4)), listOf(4))
+        val a = AnalisisGuardado(mapOf(1L to 10L, 2L to 20L, 3L to -30L, 4L to 40L), listOf(listOf(1, 2)), listOf(listOf(3, 4)), listOf(4))
         val t = a.texto("v1")
         val b = AnalisisGuardado.leer(t, "v1")!!
         assertEquals(a.todas, b.todas)
@@ -109,15 +110,16 @@ class GuardadosTest {
         val b = caja("ftyp", ByteArray(8)) + caja("moov", caja("mvhd", ByteArray(20) { 1 }) + caja("udta", caja("\u00a9xyz", lugar))) +
             caja("mdat", ByteArray(50) { 7 })
         val f = File(dir.root, "v.mp4").apply { writeBytes(b) }
-        assertEquals(1, UbicacionMp4.quitar(f))
+        assertEquals(1, f.inputStream().use { UbicacionMp4.buscar(it.channel).lugares })
+        assertEquals(1, UbicacionMp4.quitar(f).lugares)
         val d = f.readBytes()
         assertEquals(b.size, d.size)
         assertFalse(String(d, Charsets.ISO_8859_1).contains("04.6097"))
         assertEquals(b.takeLast(58), d.takeLast(58))
-        assertEquals(0, UbicacionMp4.quitar(f))
+        assertEquals(0, UbicacionMp4.quitar(f).lugares)
         // Un archivo cortado o ajeno no lo daña ni lo cuelga.
         f.writeBytes(ByteArray(40) { 0x7F })
-        assertEquals(0, UbicacionMp4.quitar(f))
+        assertEquals(0, UbicacionMp4.quitar(f).lugares)
     }
 
     @Test
@@ -141,5 +143,44 @@ class GuardadosTest {
         assertEquals("WPA", w["T"])
         assertEquals("a;b\\c", w["P"])
         assertEquals("true", w["H"])
+        val dos = "WIFI:S:Cafe;S:Otra;P:x;;"
+        assertEquals("Cafe", Codigos.wifi(dos)["S"])
+        assertTrue(Codigos.entender(dos).titulo.contains("Cafe"))
+    }
+
+    @Test
+    fun tapaLaUbicacionDeUnVideoDeIphone() {
+        fun caja(t: String, c: ByteArray) = java.nio.ByteBuffer.allocate(8 + c.size).putInt(8 + c.size)
+            .put(t.toByteArray(Charsets.ISO_8859_1)).put(c).array()
+        val meta = caja("meta", caja("hdlr", ByteArray(12)) + caja("keys", "mdtacom.apple.quicktime.location.ISO6709".toByteArray()) +
+            caja("ilst", "+04.6097-074.0817/".toByteArray()))
+        val otra = caja("meta", caja("hdlr", ByteArray(12)) + caja("keys", "mdtacom.android.version".toByteArray()))
+        val f = File(dir.root, "i.mov").apply {
+            writeBytes(caja("ftyp", ByteArray(8)) + caja("moov", caja("mvhd", ByteArray(20)) + meta + otra) + caja("mdat", ByteArray(30) { 5 }))
+        }
+        val antes = f.length()
+        assertEquals(1, UbicacionMp4.quitar(f).lugares)
+        val t = f.readBytes().toString(Charsets.ISO_8859_1)
+        assertFalse("ISO6709" in t || "04.6097" in t)
+        assertTrue("com.android.version" in t)
+        assertEquals(antes, f.length())
+        // Una pista de recorrido no se puede quitar, pero se avisa.
+        val gps = caja("moov", caja("trak", caja("mdia", caja("minf", caja("stbl", caja("stsd", ByteArray(8) + caja("gpmd", ByteArray(8))))))))
+        f.writeBytes(gps)
+        assertEquals(1, UbicacionMp4.quitar(f).pistas)
+    }
+
+    @Test
+    fun notaElVideoPegadoAUnaFoto() {
+        val foto = ByteArray(300_000) { (it % 251).toByte() }
+        fun dice(b: ByteArray) = VideoPegado.diceLugar(b.inputStream())
+        val lugar = "\u00a9xyz+04.6/".toByteArray(Charsets.ISO_8859_1)
+        assertFalse(dice(foto))
+        assertFalse(dice(foto + "ftypmp42".toByteArray() + foto))
+        assertFalse(dice(foto + lugar))
+        // En cualquier punto, también si cae justo entre dos lecturas.
+        for (n in listOf(0, 262_144 - 300_000 % 262_144 - 10, 5000, 224_280)) {
+            assertTrue(dice(foto + "ftypmp42".toByteArray() + ByteArray(n) + lugar + foto))
+        }
     }
 }

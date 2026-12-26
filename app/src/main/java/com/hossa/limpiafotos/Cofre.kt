@@ -159,6 +159,14 @@ class Cofre(private val c: Context) {
                 .put("tipo", c.contentResolver.getType(m.uri) ?: if (m.esVideo) "video/mp4" else "image/jpeg")
             // Los datos van de últimos: su presencia significa que todo lo demás está completo.
             cifrar(datos.toString().toByteArray(), archivo(clave, "datos"))
+            // Los nombres nuevos también tienen que llegar al disco antes de borrar la original.
+            try {
+                val d = android.system.Os.open(dir.path, android.system.OsConstants.O_RDONLY, 0)
+                android.system.Os.fsync(d)
+                android.system.Os.close(d)
+            } catch (x: android.system.ErrnoException) {
+                // Algunos sistemas no lo permiten en carpetas; el contenido ya está a salvo.
+            }
         } catch (e: Throwable) {
             borrar(clave)
             throw e
@@ -277,8 +285,12 @@ class Cofre(private val c: Context) {
             r.delete(uri, null, null)
             throw x
         }
+        ultimaCopia = uri
         return todas.size
     }
+
+    var ultimaCopia: Uri? = null
+        private set
 
     private fun paquete(b: ByteArray) = java.nio.ByteBuffer.allocate(4 + b.size).putInt(b.size).put(b).array()
 
@@ -339,7 +351,8 @@ class Cofre(private val c: Context) {
                 throw IllegalStateException(
                     if (dir.usableSpace < 50_000_000) "Se llenó el teléfono y alcancé a recuperar $nuevas. La copia está bien: " +
                         "libera espacio e intenta de nuevo"
-                    else "La copia está dañada. Alcancé a recuperar $nuevas",
+                    else "La copia está dañada o no se pudo leer completa. Alcancé a recuperar $nuevas. " +
+                        "Si está en la nube, descárgala primero e intenta de nuevo",
                 )
             }
         }

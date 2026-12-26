@@ -38,7 +38,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -87,7 +86,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private fun desbloquear(c: Context, avisar: (String) -> Unit, listo: () -> Unit) {
+private fun desbloquear(c: Context, corte: CancellationSignal, avisar: (String) -> Unit, listo: () -> Unit) {
     if (!c.getSystemService(KeyguardManager::class.java).isDeviceSecure) {
         avisar("Primero ponle huella, PIN o patrón al teléfono en Ajustes")
         return
@@ -98,7 +97,7 @@ private fun desbloquear(c: Context, avisar: (String) -> Unit, listo: () -> Unit)
         .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL)
         .build()
         .authenticate(
-            CancellationSignal(), c.mainExecutor,
+            corte, c.mainExecutor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) = listo()
 
@@ -122,12 +121,15 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
     var borrar by remember { mutableStateOf(false) }
     var eligiendo by remember { mutableStateOf(false) }
 
+    val corte = remember { mutableStateOf(CancellationSignal()) }
+
     // Ni capturas de pantalla ni vista previa en la lista de apps recientes.
     DisposableEffect(Unit) {
         val w = (c as? Activity)?.window
         w?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         onDispose {
             w?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            corte.value.cancel()
             modelo.cerrarCofre()
         }
     }
@@ -149,12 +151,25 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
     }
     if (copiando) PedirContrasena(
         "Copia de seguridad",
-        "Se guarda cifrada en Descargas. Súbela a la nube o pásala a otro teléfono. Si olvidas la contraseña, nadie puede abrirla.",
+        "Se guarda cifrada en Descargas, y al terminar puedes enviarla a la nube. Si olvidas la contraseña, nadie puede abrirla.",
         true, { copiando = false },
     ) {
         copiando = false
         modelo.copiarCofre(it)
     }
+
+    if (modelo.ofrecerEnvio) AlertDialog(
+        onDismissRequest = { modelo.ofrecerEnvio = false },
+        title = { Text("Copia lista") },
+        text = {
+            Text(
+                "Por ahora está solo en este teléfono, en Descargas, carpeta Iris. Envíala a la nube o a otro lugar: " +
+                    "va cifrada y solo abre con tu contraseña.",
+            )
+        },
+        confirmButton = { Button(onClick = { modelo.enviarCopia(c) }) { Text("Enviar copia") } },
+        dismissButton = { TextButton(onClick = { modelo.ofrecerEnvio = false }) { Text("Después") } },
+    )
 
     val lista = modelo.escondidas
     if (lista == null) Box {
@@ -164,7 +179,13 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
             // Fijo abajo: con letra muy grande no puede quedar fuera de la pantalla.
             abajo = {
                 Button(
-                    onClick = { desbloquear(c, { modelo.mensaje = it }) { modelo.abrirCofre() } },
+                    onClick = {
+                        corte.value = CancellationSignal()
+                        desbloquear(c, corte.value, { modelo.mensaje = it }) {
+                            // Si mientras tanto se pasó a otra pantalla, la huella ya no abre nada.
+                            if (modelo.pantalla == Pantalla.Privada) modelo.abrirCofre()
+                        }
+                    },
                     enabled = modelo.trabajoCofre == null,
                     modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
                 ) { Text("Abrir") }
@@ -203,7 +224,7 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
     if (agregando) {
         BackHandler { agregando = false }
         ElegirVarias(
-            "Agregar", "Android te pedirá permiso para quitarlas de la galería. Las copias en la nube o en WhatsApp no se tocan.",
+            "Agregar", "Se cifran y salen de la galería. Las copias en la nube o en WhatsApp no se tocan.",
             modelo.medios, 1, 200, "Esconder", emptyList(), { agregando = false },
         ) {
             agregando = false
@@ -244,7 +265,7 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
                     "Si tienes una copia de seguridad, recupérala."
                 else "Todavía no hay fotos aquí",
             )
-            else Column(Modifier.fillMaxSize().padding(relleno)) {
+            else Column(Modifier.fillMaxSize().padding(relleno.soloArriba())) {
                 val sueltas = lista.count { it.clave !in modelo.conCopia }
                 if (sueltas > 0) Row(
                     Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().cristal(RoundedCornerShape(18.dp)).padding(12.dp),
@@ -258,6 +279,13 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
                         Apagado("Si pierdes el teléfono, se pierden.")
                     }
                     TextButton(onClick = { copiando = true }) { Text("Hacer copia") }
+                }
+                else if (modelo.copiaHecha != null && !modelo.copiaEnviada) Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().cristal(RoundedCornerShape(18.dp)).padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Apagado("La copia sigue solo en este teléfono.", Modifier.weight(1f))
+                    TextButton(onClick = { modelo.enviarCopia(c) }) { Text("Enviar") }
                 }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
@@ -277,7 +305,7 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
                 )
                 LazyVerticalGrid(
                     GridCells.Adaptive(110.dp),
-                    contentPadding = PaddingValues(6.dp),
+                    contentPadding = relleno.alFondo(6.dp, 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {

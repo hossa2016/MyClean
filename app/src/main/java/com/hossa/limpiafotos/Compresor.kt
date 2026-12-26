@@ -101,8 +101,11 @@ class Compresor private constructor(private val app: Application) {
                     } catch (e: Exception) {
                         Comprimido(m, 0, e.message ?: "No se pudo comprimir")
                     }
-                    if (r.error == null) app.getSharedPreferences("limpia", Application.MODE_PRIVATE).edit()
-                        .putLong("comprimido_${m.id}", r.nuevoPeso).apply()
+                    if (r.error == null) app.getSharedPreferences("limpia", Application.MODE_PRIVATE).let { a ->
+                        val pares = a.getStringSet("pares", null).orEmpty().toList().takeLast(200).toMutableSet()
+                        if (!r.hdr) pares += "${m.id}:${m.firma}:${r.nueva}"
+                        a.edit().putLong("comprimido_${m.id}", r.nuevoPeso).putStringSet("pares", pares).apply()
+                    }
                     resultados = resultados + r
                 }
             } finally {
@@ -113,7 +116,7 @@ class Compresor private constructor(private val app: Application) {
         ServicioVideo.empezar(app)
     }
 
-    /** Guarda solo el tramo elegido, con la misma calidad de imagen del original. */
+    /** Guarda solo el tramo elegido, con la misma nitidez del original. Un video HDR queda en color normal. */
     fun cortar(m: Medio, desde: Long, hasta: Long, alTerminar: (Uri?, String?) -> Unit) {
         if (tarea?.isActive == true) {
             alTerminar(null, "Espera a que termine el otro video")
@@ -178,7 +181,7 @@ class Compresor private constructor(private val app: Application) {
         }
     }
 
-    private fun esHdr(m: Medio): Boolean {
+    fun esHdr(m: Medio): Boolean {
         val r = MediaMetadataRetriever()
         return try {
             r.setDataSource(app, m.uri)
@@ -264,7 +267,7 @@ class Compresor private constructor(private val app: Application) {
                         ) {
                             if (espera.isActive) {
                                 espera.resumeWithException(
-                                    IllegalStateException("Este video no se pudo convertir (${exportException.errorCodeName})"),
+                                    IllegalStateException("Este video no se pudo convertir", exportException),
                                 )
                             }
                         }

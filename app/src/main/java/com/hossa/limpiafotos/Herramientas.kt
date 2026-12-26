@@ -1,5 +1,7 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import android.provider.MediaStore
 import android.content.ContentUris
 import androidx.compose.ui.input.pointer.positionChanged
@@ -100,7 +102,7 @@ class Zoom {
 }
 
 @Composable
-fun FotoConZoom(m: Medio, zoom: Zoom, modifier: Modifier) {
+fun FotoConZoom(m: Medio, zoom: Zoom, modifier: Modifier, nitida: Boolean = true) {
     val resolver = LocalContext.current.contentResolver
     Box(
         modifier.clipToBounds().pointerInput(zoom) {
@@ -131,11 +133,11 @@ fun FotoConZoom(m: Medio, zoom: Zoom, modifier: Modifier) {
             translationY = zoom.corrida.y
         }
         key(m.id) {
-            val grande by produceState<ImageBitmap?>(null) { value = Miniaturas.grande(resolver, m) }
+            val grande by produceState<ImageBitmap?>(null, nitida) { if (nitida && value == null) value = Miniaturas.grande(resolver, m) }
             val g = grande
             // Mientras llega la foto completa se ve la miniatura.
             if (g != null) Image(g, m.nombre, capa, contentScale = ContentScale.Fit)
-            else Foto(m, 1080, capa, ContentScale.Fit)
+            else Foto(m, 512, capa, ContentScale.Fit)
         }
     }
 }
@@ -197,8 +199,17 @@ private val coloresMapa = listOf(
     Color(0xFF3A82B5), Color(0xFF8C7A2E), Color(0xFF4F8A45), Color(0xFFB04A68),
 )
 
+/** «Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Documents/Sent» se lee mejor como «WhatsApp Documents › Enviados». */
+fun lugarLegible(ruta: String): String {
+    val p = ruta.split('/').filter { it.isNotEmpty() }
+    val corte = p.lastIndexOf("Media").let { i -> if (i > 0 && p.any { it.startsWith("com.whatsapp") }) i + 1 else 0 }
+    val visto = p.drop(corte)
+    if (visto.isEmpty()) return if (corte > 0) "WhatsApp" else "Carpeta principal"
+    return visto.joinToString(" › ") { if (it == "Sent") "Enviados" else if (it == "Private") "Privados" else nombreCarpeta(it) }
+}
+
 /** Android nombra sus carpetas en inglés; el archivo no cambia, solo cómo se muestra. */
-private fun nombreCarpeta(n: String) = when (n) {
+fun nombreCarpeta(n: String) = when (n) {
     "DCIM" -> "Cámara y fotos"
     "Camera" -> "Cámara"
     "Download" -> "Descargas"
@@ -392,8 +403,9 @@ fun Comprimir(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
     val hechos = k.resultados
     val actual = k.actual
     // Solo se ofrecen los que de verdad ahorrarían.
-    val lista = remember(modelo.medios, calidad) {
-        modelo.medios.filter { it.esVideo && it.duracion > 0 && !it.nombre.contains(Regex("_(1080|720)p\\.mp4$")) }
+    val c = LocalContext.current
+    val lista = remember(modelo.medios, calidad, modelo.pares) {
+        modelo.medios.filter { it.id !in modelo.pares && it.esVideo && it.duracion > 0 && !it.nombre.contains(Regex("_(1080|720)p\\.mp4$")) }
             .filter { it.peso - k.estimar(it, calidad) > 5_000_000 }
             .sortedByDescending { it.peso - k.estimar(it, calidad) }
     }
@@ -444,16 +456,35 @@ fun Comprimir(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Calidad.entries.forEach { q -> FilterChip(calidad == q, { calidad = q }, { Text(q.texto) }) }
                     }
-                    if (lista.isEmpty()) Text("No hay videos que valga la pena comprimir")
+                    val listos = modelo.medios.filter { it.id in modelo.pares }
+                    if (listos.isNotEmpty()) Column(
+                        Modifier.padding(vertical = 10.dp).fillMaxWidth().cristal().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            cuantos(listos.size, "video ya tiene", "videos ya tienen") + " copia liviana", fontWeight = FontWeight.SemiBold,
+                        )
+                        Apagado("Los originales todavía ocupan ${peso(listos.total())}.")
+                        listos.firstOrNull()?.let { v ->
+                            if (listos.size == 1) TextButton(onClick = {
+                                verVideo(c, ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, modelo.pares.getValue(v.id)))
+                            }) { Text("Ver copia") }
+                        }
+                        BotonBorrar(if (listos.size == 1) "Quitar el original" else "Quitar los originales", {
+                            modelo.marcarTodas(Pantalla.Comprimir, listos)
+                            ejecutar(Pantalla.Comprimir, Accion.Papelera)
+                        }, Modifier.fillMaxWidth(), !modelo.preparando)
+                    }
+                    if (lista.isEmpty()) Text("No hay más videos que valga la pena comprimir")
                 }
                 items(lista, key = { it.id }) { m ->
                     val si = m.id in elegidos
                     val tocar = { elegidos = if (si) elegidos - m.id else elegidos + m.id }
                     Row(
-                        Modifier.fillMaxWidth().clickable(onClick = tocar).padding(vertical = 6.dp),
+                        Modifier.fillMaxWidth().toggleable(si, role = Role.Checkbox) { tocar() }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Checkbox(si, { tocar() })
+                        Checkbox(si, null, Modifier.padding(12.dp))
                         Foto(m, 256, Modifier.size(58.dp).clip(RoundedCornerShape(12.dp)), ContentScale.Crop)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
                             Text(m.nombre, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -477,8 +508,8 @@ private fun Resultados(
     val pendientes = modelo.marcadasEn(Pantalla.Comprimir)
     val c = LocalContext.current
     LazyColumn(
-        Modifier.fillMaxSize().padding(relleno),
-        contentPadding = PaddingValues(16.dp),
+        Modifier.fillMaxSize().padding(relleno.soloArriba()),
+        contentPadding = relleno.alFondo(16.dp, 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
