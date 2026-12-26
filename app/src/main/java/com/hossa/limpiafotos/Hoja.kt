@@ -162,6 +162,16 @@ enum class TipoCodigo { Enlace, Wifi, Texto }
 class Codigo(val texto: String, val tipo: TipoCodigo, val titulo: String, val aviso: String?)
 
 object Codigos {
+    /** Claves de Wi-Fi y códigos de verificación en dos pasos: no se guardan en ninguna lista. */
+    fun esSecreto(t: String) = t.trim().let { it.startsWith("WIFI:", true) || it.startsWith("otpauth", true) }
+
+    /** La parte de la dirección que dice de quién es: «malo.com» en «bancolombia.com.co.malo.com». */
+    fun dueno(sitio: String): String {
+        val p = sitio.split('.')
+        val doble = p.size > 2 && p.last().length == 2 && p[p.size - 2] in setOf("com", "co", "gov", "gob", "edu", "org", "net", "ac", "mil")
+        return p.takeLast(if (doble) 3 else 2).joinToString(".")
+    }
+
     fun entender(texto: String): Codigo {
         val t = texto.trim()
         if (t.startsWith("WIFI:", true)) {
@@ -183,6 +193,8 @@ object Codigos {
             Regex("[0-9.]+").matches(sitio) -> "El enlace no tiene nombre de sitio, solo números. Desconfía."
             "xn--" in sitio || sitio.any { it.code > 127 } -> "El nombre usa letras que imitan a otras. Revísalo bien."
             sitio in cortos -> "Es un enlace acortado: no se sabe a dónde lleva hasta abrirlo."
+            sitio.removePrefix("www.").split('.').size > 4 || sitio.removeSuffix(dueno(sitio)).contains(".com.") ->
+                "Es una dirección muy larga, que puede imitar a otra. En realidad es de ${dueno(sitio)}."
             u.startsWith("http://", true) -> "La conexión no va cifrada. No escribas datos personales ahí."
             else -> null
         }

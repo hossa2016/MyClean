@@ -1,5 +1,7 @@
 package com.hossa.limpiafotos
 
+import androidx.activity.SystemBarStyle
+import android.graphics.Color
 import android.Manifest
 import android.app.PendingIntent
 import android.content.Intent
@@ -42,8 +44,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        if (savedInstanceState == null) abrirPantalla(intent)
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
+        if (savedInstanceState == null) {
+            abrirPantalla(intent)
+            // Restos de un escaneo o un video que Android cortó a la mitad.
+            java.io.File(cacheDir, "paginas").deleteRecursively()
+            if (!modelo.compresor.trabajando) java.io.File(cacheDir, "comprimiendo.mp4").delete()
+        }
         setContent {
             Tema {
                 if (acceso == Acceso.Ninguno) {

@@ -35,12 +35,17 @@ class PapeleraArchivos(private val raices: List<File>) {
     }
 
     fun lista(): List<EnPapelera> = raices.flatMap { r ->
-        carpeta(r).listFiles().orEmpty().filter { it.name.endsWith(".nota") }.mapNotNull { n ->
-            val clave = n.name.removeSuffix(".nota")
-            val dato = File(n.parentFile, "$clave.dato")
-            val partes = n.readText().split("\n", limit = 2)
-            val fecha = partes[0].toLongOrNull()
-            if (fecha == null || partes.size < 2 || !dato.exists()) null else EnPapelera(clave, partes[1], fecha, dato)
+        carpeta(r).listFiles().orEmpty().filter { it.name.endsWith(".dato") }.map { dato ->
+            val clave = dato.name.removeSuffix(".dato")
+            val partes = try {
+                File(dato.parentFile, "$clave.nota").readText().split("\n", limit = 2)
+            } catch (e: Exception) {
+                emptyList()
+            }
+            val fecha = partes.firstOrNull()?.toLongOrNull()
+            if (fecha != null && partes.size == 2) EnPapelera(clave, partes[1], fecha, dato)
+            // Sin nota no se sabe de dónde vino: se muestra igual y nunca se borra solo.
+            else EnPapelera(clave, "${r.path}/Download/Iris/archivo recuperado ${clave.take(8)}", Long.MAX_VALUE, dato)
         }
     }.sortedByDescending { it.peso }
 

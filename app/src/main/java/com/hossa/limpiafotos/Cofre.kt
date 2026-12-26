@@ -38,6 +38,13 @@ class Escondida(
     val esVideo get() = tipo.startsWith("video/")
 }
 
+/** La llave no respondió. Las fotos siguen ahí: no es lo mismo que una carpeta vacía. */
+class LlavePerdida(cuantas: Int, causa: Throwable) : IllegalStateException(
+    "No pude leer la llave de la carpeta privada. ${if (cuantas == 1) "Tu archivo sigue" else "Tus $cuantas archivos siguen"} " +
+        "aquí: no desinstales la app ni borres sus datos. Reinicia el teléfono e intenta de nuevo.",
+    causa,
+)
+
 /**
  * Fotos cifradas en el espacio interno de la app. La llave de las fotos se guarda envuelta con otra
  * que vive en el chip de seguridad del teléfono y no se puede copiar; por eso al desinstalar se pierden.
@@ -101,11 +108,21 @@ class Cofre(private val c: Context) {
     var ilegibles = 0
         private set
 
-    fun lista(): List<Escondida> {
+    fun lista(): List<Escondida> = synchronized(candado) {
         ilegibles = 0
-        // Restos de un guardado que se interrumpió: sin sus datos, la original nunca se borró.
-        dir.listFiles().orEmpty().filter { it.name.endsWith(".tmp") }.forEach { it.delete() }
-        return dir.listFiles().orEmpty().filter { it.name.endsWith(".datos") }.mapNotNull { f ->
+        val nombres = dir.list().orEmpty().toSet()
+        val completas = nombres.filter { it.endsWith(".datos") }.mapTo(HashSet()) { it.removeSuffix(".datos") }
+        if (completas.isNotEmpty()) try {
+            llave()
+        } catch (e: Exception) {
+            throw LlavePerdida(completas.size, e)
+        }
+        // Restos de un guardado que se interrumpió. Los datos se escriben de últimos y se borran de
+        // primeros: sin ellos, o la original nunca salió de la galería o ya se había pedido borrarla.
+        nombres.filter {
+            it.endsWith(".tmp") || ((it.endsWith(".foto") || it.endsWith(".mini")) && it.substringBeforeLast('.') !in completas)
+        }.forEach { File(dir, it).delete() }
+        dir.listFiles().orEmpty().filter { it.name.endsWith(".datos") }.mapNotNull { f ->
             val clave = f.name.removeSuffix(".datos")
             try {
                 val j = JSONObject(String(leer(f)))
@@ -121,7 +138,7 @@ class Cofre(private val c: Context) {
     }
 
     /** Cifra, vuelve a leer lo cifrado y compara. Solo si es idéntico cuenta como guardada. */
-    fun meter(m: Medio) {
+    fun meter(m: Medio) = synchronized(candado) {
         val clave = UUID.randomUUID().toString()
         val foto = archivo(clave, "foto")
         try {
@@ -161,8 +178,17 @@ class Cofre(private val c: Context) {
         null
     }
 
+    /** Escribe y espera a que esté de verdad en el disco, no solo en la memoria. */
+    private fun volcar(uri: Uri, error: String, poner: (OutputStream) -> Unit) =
+        checkNotNull(c.contentResolver.openFileDescriptor(uri, "w")) { error }.use { fd ->
+            val s = FileOutputStream(fd.fileDescriptor).buffered(1 shl 16)
+            poner(s)
+            s.flush()
+            fd.fileDescriptor.sync()
+        }
+
     /** Devuelve la foto a la galería tal como era y luego la quita de aquí. */
-    fun sacar(e: Escondida) {
+    fun sacar(e: Escondida) = synchronized(candado) {
         val r = c.contentResolver
         val carpeta = e.carpeta.takeIf { it.startsWith("DCIM/") || it.startsWith("Pictures/") }
         val valores = ContentValues().apply {
@@ -182,7 +208,7 @@ class Cofre(private val c: Context) {
         try {
             // Si el archivo estuviera dañado, descifrar da error y la foto se queda aquí.
             val antes = MessageDigest.getInstance("SHA-256")
-            checkNotNull(r.openOutputStream(uri)) { "No pude devolver la foto" }.use { s ->
+            volcar(uri, "No pude devolver la foto") { s ->
                 archivo(e.clave, "foto").inputStream().buffered()
                     .use { Cifrado.descifrar(it, DigestOutputStream(s, antes), llave()) }
             }
@@ -221,7 +247,7 @@ class Cofre(private val c: Context) {
         ) { "No pude crear la copia" }
         try {
             val antes = MessageDigest.getInstance("SHA-256")
-            checkNotNull(r.openOutputStream(uri)) { "No pude crear la copia" }.buffered(1 shl 16).use { s ->
+            volcar(uri, "No pude crear la copia") { s ->
                 val sal = ByteArray(16).also { SecureRandom().nextBytes(it) }
                 s.write(MARCA_COPIA)
                 s.write(sal)
@@ -267,7 +293,12 @@ class Cofre(private val c: Context) {
         }
 
     /** Devuelve cuántas entraron y cuántas ya estaban. */
-    fun importar(uri: Uri, contrasena: String, avisar: (String) -> Unit): Pair<Int, Int> {
+    fun importar(uri: Uri, contrasena: String, avisar: (String) -> Unit): Pair<Int, Int> = synchronized(candado) {
+        val pesa = c.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0L
+        check(dir.usableSpace > pesa + 100_000_000) {
+            "No hay espacio para recuperarla: pesa ${android.text.format.Formatter.formatShortFileSize(c, pesa)}. " +
+                "La copia está bien; libera espacio e intenta de nuevo"
+        }
         val sabidas = lista().mapTo(HashSet()) { "${it.nombre}|${it.momento}|${it.peso}" }
         var nuevas = 0
         var repetidas = 0
@@ -304,10 +335,15 @@ class Cofre(private val c: Context) {
                     }
                 }
             } catch (x: java.io.IOException) {
-                throw IllegalStateException("La copia está dañada. Alcancé a recuperar $nuevas")
+                // Quedarse sin espacio no significa que la copia esté mal: decirlo podría hacer que la borren.
+                throw IllegalStateException(
+                    if (dir.usableSpace < 50_000_000) "Se llenó el teléfono y alcancé a recuperar $nuevas. La copia está bien: " +
+                        "libera espacio e intenta de nuevo"
+                    else "La copia está dañada. Alcancé a recuperar $nuevas",
+                )
             }
         }
-        return nuevas to repetidas
+        nuevas to repetidas
     }
 
     private fun largoDe(f: File) = RandomAccessFile(f, "r").use { LectorCifrado(it, llave()).largo }
@@ -337,6 +373,8 @@ class Cofre(private val c: Context) {
     }
 
     companion object {
+        /** Uno solo para toda la app: abrir la carpeta no debe barrer lo que otra tarea está escribiendo. */
+        private val candado = Any()
         private const val ALIAS = "limpia_privada"
         private const val VUELTAS = 600_000
         private val MARCA_COPIA = "LFCOPIA1".toByteArray()

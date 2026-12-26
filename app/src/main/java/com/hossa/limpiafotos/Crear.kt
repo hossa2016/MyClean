@@ -1,5 +1,9 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.selectable
 import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
@@ -179,7 +183,7 @@ fun Guardado(titulo: String, texto: String, compartir: () -> Unit, seguir: () ->
         confirmButton = { TextButton(onClick = compartir) { Text("Compartir") } },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = seguir) { Text("Seguir") }
+                TextButton(onClick = seguir) { Text("Seguir editando") }
                 TextButton(onClick = listo) { Text("Listo") }
             }
         },
@@ -224,7 +228,8 @@ private fun pintarCollage(
 
 private val proporciones = listOf("Cuadrado" to 1f, "Publicación" to .8f, "Estado" to 9f / 16, "Horizontal" to 4f / 3)
 private val fondos = listOf(
-    Color.White, Color.Black, Color(0xFFF3E3CF), Color(0xFFBFE3DA), Color(0xFFF7C6C5), Color(0xFFC9CFF5), Color(0xFF7A3B2E),
+    Color.White to "blanco", Color.Black to "negro", Color(0xFFF3E3CF) to "crema", Color(0xFFBFE3DA) to "menta",
+    Color(0xFFF7C6C5) to "rosado", Color(0xFFC9CFF5) to "lila", Color(0xFF7A3B2E) to "café",
 )
 
 @Composable
@@ -288,8 +293,9 @@ fun Collage(modelo: Modelo) {
                 modelo.recargar()
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
-                modelo.mensaje = e.message ?: "No pude guardar el collage"
+            } catch (e: Throwable) {
+                modelo.mensaje = if (e is OutOfMemoryError) "No alcanzó la memoria. Cierra otras apps e intenta de nuevo"
+                else e.message ?: "No pude guardar el collage"
             }
             guardando = false
         }
@@ -380,7 +386,9 @@ fun Collage(modelo: Modelo) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     disenos.forEachIndexed { i, d ->
                         val color = if (cual % disenos.size == i) borde() else MaterialTheme.colorScheme.onSurfaceVariant
-                        Canvas(Modifier.size(46.dp).clip(RoundedCornerShape(8.dp)).clickable { cual = i }.padding(3.dp)) {
+                        Canvas(Modifier.size(48.dp).clip(RoundedCornerShape(8.dp))
+                            .selectable(cual % disenos.size == i, role = Role.RadioButton) { cual = i }
+                            .semantics { contentDescription = "Diseño ${i + 1}" }.padding(4.dp)) {
                             d.forEach { m ->
                                 val r = Mosaico.casilla(m, size.width, size.height, 3.dp.toPx())
                                 drawRect(color, Offset(r[0], r[1]), Size(r[2] - r[0], r[3] - r[1]))
@@ -398,23 +406,26 @@ fun Collage(modelo: Modelo) {
                     Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    fondos.forEach { x ->
+                    fondos.forEach { (x, nombre) ->
                         Box(
-                            Modifier.size(32.dp).clip(CircleShape).background(x).border(
+                            Modifier.size(44.dp).clip(CircleShape)
+                                .selectable(x == estilo.fondo, role = Role.RadioButton) { estilo = estilo.copy(fondo = x) }
+                                .semantics { contentDescription = "Fondo $nombre" }
+                                .padding(5.dp).background(x, CircleShape).border(
                                 if (x == estilo.fondo) 3.dp else 1.dp,
                                 if (x == estilo.fondo) MaterialTheme.colorScheme.primary else Color.Gray, CircleShape,
-                            ).clickable { estilo = estilo.copy(fondo = x) },
+                            ),
                         )
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(Modifier.weight(1f)) {
                         Apagado("Espacio")
-                        Slider(estilo.espacio, { estilo = estilo.copy(espacio = it) }, valueRange = 0f..(.08f))
+                        Slider(estilo.espacio, { estilo = estilo.copy(espacio = it) }, valueRange = 0f..(.08f), descripcion = "Espacio entre fotos")
                     }
                     Column(Modifier.weight(1f)) {
                         Apagado("Esquinas")
-                        Slider(estilo.redondo, { estilo = estilo.copy(redondo = it) }, valueRange = 0f..(.12f))
+                        Slider(estilo.redondo, { estilo = estilo.copy(redondo = it) }, valueRange = 0f..(.12f), descripcion = "Esquinas redondas")
                     }
                 }
             }
@@ -433,6 +444,10 @@ fun Collage(modelo: Modelo) {
 private fun borde() = MaterialTheme.colorScheme.primary
 
 // ---------- Fotos a PDF ----------
+
+internal fun falloPdf(e: Throwable) =
+    if (e is OutOfMemoryError) "No alcanzó la memoria. Cierra otras apps e intenta con menos páginas"
+    else e.message ?: "No pude crear el PDF"
 
 internal suspend fun crearPdf(
     c: Context, fotos: List<() -> Bitmap>, nombre: String, documento: Boolean, carta: Boolean, avisar: (Int) -> Unit,
@@ -462,7 +477,9 @@ internal suspend fun crearPdf(
                     val p = IntArray(b.width * b.height)
                     b.getPixels(p, 0, b.width, 0, 0, b.width, b.height)
                     Papel.aclarar(p, b.width, b.height)
-                    b = Bitmap.createBitmap(p, b.width, b.height, Bitmap.Config.ARGB_8888)
+                    val claro = Bitmap.createBitmap(p, b.width, b.height, Bitmap.Config.ARGB_8888)
+                    b.recycle()
+                    b = claro
                 }
                 val jpeg = ByteArrayOutputStream()
                 check(b.compress(Bitmap.CompressFormat.JPEG, if (documento) 75 else 85, jpeg)) { "No pude crear el PDF" }
@@ -473,7 +490,7 @@ internal suspend fun crearPdf(
         }
         val listo = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
         check(r.update(uri, listo, null, null) == 1) { "No pude guardar el PDF" }
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         r.delete(uri, null, null)
         throw e
     }
@@ -525,8 +542,8 @@ fun FotosAPdf(modelo: Modelo) {
                                     ) { haciendo = it }
                                 } catch (e: CancellationException) {
                                     throw e
-                                } catch (e: Exception) {
-                                    modelo.mensaje = e.message ?: "No pude crear el PDF"
+                                } catch (e: Throwable) {
+                                    modelo.mensaje = falloPdf(e)
                                 }
                                 haciendo = 0
                             }

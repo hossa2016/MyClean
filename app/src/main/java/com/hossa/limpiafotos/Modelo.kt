@@ -1,5 +1,7 @@
 package com.hossa.limpiafotos
 
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import android.app.Application
 import android.app.PendingIntent
 import android.content.Context
@@ -109,11 +111,33 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     private var enCurso: Tanda? = null
     private var analisis: Job? = null
     private var yaAnalizadas: Set<Long> = emptySet()
+    private val turno = Mutex()
+
+    /** Copias a las que la persona les quitó la marca: ningún análisis se la vuelve a poner. */
+    private var guardar: Set<Long> =
+        ajustes.getString("guardar", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }.toSet()
+
+    private fun respetar(ids: Set<Long>) {
+        if (ids == guardar) return
+        guardar = ids
+        ajustes.edit().putString("guardar", ids.joinToString(",")).apply()
+    }
+
+    /** Lo marcado en Deslizar que quedó de la vez pasada, hasta que se lee la galería. */
+    private var porRecordar: Set<String> = ajustes.getStringSet("deslizar", null).orEmpty().toSet()
 
     fun marcadasEn(p: Pantalla): Set<Long> = marcadas[p].orEmpty()
 
     private fun marcar(p: Pantalla, ids: Set<Long>) {
         marcadas = marcadas + (p to ids)
+        if (p == Pantalla.Deslizar) recordarDeslizar(ids)
+    }
+
+    /** Android puede cerrar la app a mitad de la revisión: lo ya decidido no se pierde. */
+    private fun recordarDeslizar(ids: Set<Long>) {
+        val claves = if (ids.isEmpty()) emptySet()
+        else medios.filter { it.id in ids }.mapTo(HashSet()) { Marcas.recordar(it.id, it.peso, it.modificado) }
+        ajustes.edit().putStringSet("deslizar", claves).apply()
     }
 
     // ---------- Lectura y análisis ----------
@@ -126,7 +150,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun refrescar() {
+    private suspend fun refrescar() = turno.withLock {
         try {
             val (vivos, borrados) = withContext(Dispatchers.IO) {
                 Biblioteca.leer(resolver) to Biblioteca.leer(resolver, papelera = true)
@@ -136,6 +160,16 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         } catch (e: SecurityException) {
             medios = emptyList()
             papelera = emptyList()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Un tropiezo de la galería: se queda lo último que se leyó.
+        }
+        if (porRecordar.isNotEmpty() && medios.isNotEmpty()) {
+            val antes = porRecordar
+            porRecordar = emptySet()
+            val ids = medios.filter { Marcas.recordar(it.id, it.peso, it.modificado) in antes }.mapTo(HashSet()) { it.id }
+            marcar(Pantalla.Deslizar, marcadasEn(Pantalla.Deslizar) + ids)
         }
         leerTirados()
         medirEspacio()
@@ -157,6 +191,9 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         borrosas = borrosas.filter { it.id in vivos }
         parecidas = parecidas.map { g -> g.filter { it.id in vivos } }.filter { it.size > 1 }
         val exactas = duplicadas.flatten().mapTo(HashSet()) { it.id }
+        // El aviso semanal no debe contar copias que ya se borraron.
+        if (analizado) ajustes.edit().putLong("copias", duplicadas.sumOf { g -> g.drop(1).sumOf { it.peso } }).apply()
+        val antesDeslizar = marcadasEn(Pantalla.Deslizar)
         marcadas = marcadas.mapValues { (p, ids) ->
             when (p) {
                 Pantalla.Papelera -> ids.filterTo(HashSet()) { it in enPapelera }
@@ -164,10 +201,16 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                     duplicadas.map { g -> g.map { it.id } },
                     ids.filterTo(HashSet()) { it in exactas },
                 )
+                // Un original solo se ofrece para borrar mientras su versión liviana siga en la galería.
+                Pantalla.Comprimir -> {
+                    val conCopia = compresor.resultados.filter { x -> x.nueva in vivos }.mapTo(HashSet()) { it.original.id }
+                    ids.filterTo(HashSet()) { it in vivos && it in conCopia }
+                }
                 else -> ids.filterTo(HashSet()) { it in vivos }
             }
         }
         historial = historial.filter { it in vivos }
+        if (medios.isNotEmpty() && antesDeslizar != marcadasEn(Pantalla.Deslizar)) recordarDeslizar(marcadasEn(Pantalla.Deslizar))
     }
 
     fun analizar() {
@@ -180,7 +223,10 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                 duplicadas = grupos
                 marcar(
                     Pantalla.Duplicadas,
-                    grupos.flatMap { g -> g.drop(1).filterNot { it.favorita } }.mapTo(HashSet()) { it.id },
+                    Marcas.sobrantes(
+                        grupos.map { g -> g.map { it.id } },
+                        grupos.flatten().filter { it.favorita }.mapTo(HashSet()) { it.id }, guardar,
+                    ),
                 )
 
                 // De cada copia exacta solo se compara una, para no repetir grupos.
@@ -319,6 +365,19 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     // ---------- Limpieza guiada ----------
 
     var pasoGuia by mutableStateOf(0)
+    private var capturasMarcadas = false
+
+    fun empezarGuia() {
+        pasoGuia = 0
+        capturasMarcadas = false
+    }
+
+    /** Una sola vez por recorrido: si no, al volver de ver una foto se marcaría otra vez lo que se quitó. */
+    fun marcarCapturasViejas(lista: List<Medio>) {
+        if (capturasMarcadas) return
+        capturasMarcadas = true
+        marcarTodas(Pantalla.Capturas, lista)
+    }
 
     /** A dónde vuelve la flecha: normalmente al inicio, o a la limpieza guiada si se vino de ahí. */
     private var regreso = Pantalla.Inicio
@@ -360,6 +419,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         val ids = marcadasEn(p)
         if (m.id in ids) {
             marcar(p, ids - m.id)
+            if (p == Pantalla.Duplicadas) respetar(guardar + m.id)
             return
         }
         val nuevas = ids + m.id
@@ -371,14 +431,19 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             }
         }
         marcar(p, nuevas)
+        if (p == Pantalla.Duplicadas) respetar(guardar - m.id)
     }
 
     fun marcarTodas(p: Pantalla, lista: List<Medio>) = marcar(p, lista.mapTo(HashSet()) { it.id })
 
-    fun desmarcarTodas(p: Pantalla) = marcar(p, emptySet())
+    fun desmarcarTodas(p: Pantalla) {
+        if (p == Pantalla.Duplicadas) respetar(guardar + marcadasEn(p))
+        marcar(p, emptySet())
+    }
 
-    fun marcarPerdedoras(ids: Set<Long>, ganadora: Long) =
-        marcar(Pantalla.Parecidas, marcadasEn(Pantalla.Parecidas) + ids - ganadora)
+    fun marcarPerdedoras(grupo: List<Medio>, perdedoras: Set<Long>) = marcar(
+        Pantalla.Parecidas, Marcas.trasComparar(marcadasEn(Pantalla.Parecidas), grupo.map { it.id }, perdedoras),
+    )
 
     fun marcarMenosLaMejor(grupo: List<Medio>) {
         val ids = marcadasEn(Pantalla.Parecidas) - grupo.first().id
@@ -428,22 +493,33 @@ class Modelo(app: Application) : AndroidViewModel(app) {
      * mientras tanto la copia que se iba a conservar, podar() desmarca una.
      */
     fun preparar(p: Pantalla, accion: Accion, lanzar: (PendingIntent) -> Unit) {
-        if (enCurso != null) return
+        if (enCurso != null || preparando) return
+        preparando = true
         viewModelScope.launch {
-            refrescar()
-            val ids = marcadasEn(p)
-            val origen = if (p == Pantalla.Papelera) papelera else medios
-            val elegidas = origen.filter { it.id in ids }
-            if (elegidas.isEmpty()) {
-                mensaje = "No hay nada marcado"
-                return@launch
+            try {
+                val antes = marcadasEn(p).size
+                refrescar()
+                val ids = marcadasEn(p)
+                val origen = if (p == Pantalla.Papelera) papelera else medios
+                val elegidas = origen.filter { it.id in ids }
+                if (elegidas.isEmpty()) {
+                    mensaje = if (p == Pantalla.Comprimir && antes > 0) "La copia liviana ya no está, así que dejé el original"
+                    else "No hay nada marcado"
+                    return@launch
+                }
+                tandas.clear()
+                borradoEnTandas = 0
+                elegidas.chunked(500).forEach { tandas.add(Tanda(accion, it)) }
+                siguiente(lanzar)
+            } finally {
+                preparando = false
             }
-            tandas.clear()
-            borradoEnTandas = 0
-            elegidas.chunked(500).forEach { tandas.add(Tanda(accion, it)) }
-            siguiente(lanzar)
         }
     }
+
+    /** true entre el toque y la pregunta de Android, para que un doble toque no lo pida dos veces. */
+    var preparando by mutableStateOf(false)
+        private set
 
     private fun siguiente(lanzar: (PendingIntent) -> Unit) {
         val t = tandas.removeFirstOrNull()
@@ -478,12 +554,17 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             if (t.accion == Accion.Borrar) borradoEnTandas += t.medios.sumOf { it.peso - ahorroPendiente(it) }
+            // Lo que se rescata de la papelera es porque se quiere conservar.
+            if (t.accion == Accion.Restaurar) respetar(guardar + t.medios.map { it.id })
             refrescar()
             mensaje = when (t.accion) {
                 Accion.Papelera -> "${t.medios.size} en la papelera. Vacíala para liberar el espacio."
                 Accion.Restaurar -> "${t.medios.size} restauradas"
                 Accion.Borrar -> null
-                Accion.Esconder -> "${t.medios.size} en la carpeta privada"
+                Accion.Esconder -> "${t.medios.size} en la carpeta privada" + otrasCopias.let {
+                    if (it == 0) "" else if (it == 1) ". Ojo: queda 1 copia o versión editada en la galería"
+                    else ". Ojo: quedan $it copias o versiones editadas en la galería"
+                }
             }
             siguiente(lanzar)
             if (enCurso == null) {
@@ -503,9 +584,26 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     var ilegibles by mutableStateOf(0)
         private set
 
+    /** Por qué no abrió; se queda a la vista, porque un aviso que se va solo puede asustar. */
+    var falloCofre by mutableStateOf<String?>(null)
+        private set
+
+    /** Cambia cada vez que se cierra: lo que se empezó a abrir antes ya no vale. */
+    private var sesionCofre = 0
+    private var otrasCopias = 0
+
     fun abrirCofre() = enCofre("Abriendo…") {
-        escondidas = withContext(Dispatchers.IO) { cofre.lista() }
-        ilegibles = cofre.ilegibles
+        val sesion = sesionCofre
+        falloCofre = null
+        try {
+            val l = withContext(Dispatchers.IO) { cofre.lista() }
+            if (sesion == sesionCofre) {
+                escondidas = l
+                ilegibles = cofre.ilegibles
+            }
+        } catch (e: LlavePerdida) {
+            falloCofre = e.message
+        }
     }
 
     fun copiarCofre(contrasena: String) = enCofre("Creando la copia…") {
@@ -523,6 +621,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     }
 
     fun cerrarCofre() {
+        sesionCofre++
         escondidas = null
     }
 
@@ -543,9 +642,13 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun actualizarCofre() {
+        val sesion = sesionCofre
         val l = withContext(Dispatchers.IO) { cofre.lista() }
         // Si se bloqueó mientras trabajaba, sigue bloqueada.
-        if (escondidas != null) escondidas = l
+        if (escondidas != null && sesion == sesionCofre) {
+            escondidas = l
+            ilegibles = cofre.ilegibles
+        }
     }
 
     /** Primero cifra y comprueba cada foto; solo entonces pide quitar las originales. */
@@ -564,6 +667,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             }
         }
         actualizarCofre()
+        otrasCopias = versionesDe(buenas).size
         if (error != null) mensaje = "${lista.size - buenas.size} no se pudieron guardar: $error"
         if (buenas.isNotEmpty() && enCurso == null) {
             tandas.clear()
@@ -571,6 +675,19 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             buenas.chunked(500).forEach { tandas.add(Tanda(Accion.Esconder, it)) }
             siguiente(lanzar)
         }
+    }
+
+    /** Copias exactas y versiones editadas, livianas o recortadas que no se eligieron. */
+    private fun versionesDe(lista: List<Medio>): List<Medio> {
+        val ids = lista.mapTo(HashSet()) { it.id }
+        val iguales = duplicadas.filter { g -> g.any { it.id in ids } }.flatten()
+        val bases = lista.map { it.carpeta to it.nombre.substringBeforeLast('.') }.toSet()
+        val marca = Regex("_(editada|1080p|720p|recortado|foto)( \\(\\d+\\))?$")
+        val versiones = medios.filter { m ->
+            val n = m.nombre.substringBeforeLast('.')
+            marca.containsMatchIn(n) && (m.carpeta to n.replace(marca, "")) in bases
+        }
+        return (iguales + versiones).distinctBy { it.id }.filter { it.id !in ids }
     }
 
     fun sacarDelCofre(lista: List<Escondida>) = enCofre("Devolviendo a la galería…") {
@@ -620,7 +737,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                     refrescar()
                     marcar(
                         Pantalla.Comprimir,
-                        compresor.resultados.filter { it.error == null }.mapTo(HashSet()) { it.original.id },
+                        compresor.resultados.filter { it.error == null && !it.hdr }.mapTo(HashSet()) { it.original.id },
                     )
                 }
             }

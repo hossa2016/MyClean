@@ -1,5 +1,6 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.ui.text.style.TextAlign
 import android.os.Environment
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -91,11 +92,11 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
     }
     LaunchedEffect(paso) {
         visto = paso
-        if (paso == Paso.Capturas) modelo.marcarTodas(Pantalla.Capturas, capturas)
+        if (paso == Paso.Capturas) modelo.marcarCapturasViejas(capturas)
     }
     val seguir = { modelo.pasoGuia += 1 }
     val salir = {
-        modelo.pasoGuia = 0
+        modelo.empezarGuia()
         modelo.atras()
     }
 
@@ -116,9 +117,15 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
                 if (p != null) {
                     val ids = modelo.marcadasEn(p)
                     val elegidas = modelo.medios.filter { it.id in ids }
-                    if (elegidas.isNotEmpty()) Button(
-                        onClick = { ejecutar(p, Accion.Papelera) }, modifier = Modifier.fillMaxWidth(),
-                    ) { Text("A la papelera ${elegidas.size} · ${peso(elegidas.total())}") }
+                    if (elegidas.isNotEmpty()) {
+                        Text(
+                            elegidos(elegidas.size, elegidas.total()), Modifier.fillMaxWidth(),
+                            fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                        )
+                        BotonBorrar(
+                            "A la papelera", { ejecutar(p, Accion.Papelera) }, Modifier.fillMaxWidth(), !modelo.preparando,
+                        )
+                    }
                 }
                 if (paso == null) Button(onClick = salir, modifier = Modifier.fillMaxWidth()) { Text("Listo") }
             }
@@ -206,21 +213,15 @@ private fun Vaciar(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
     var confirmar by remember { mutableStateOf(false) }
     val galeria = modelo.papelera
     val archivos = modelo.archivosTirados
-    val rojo = ButtonDefaults.buttonColors(
-        containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError,
-    )
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (galeria.isNotEmpty()) Column(Modifier.fillMaxWidth().cristal().padding(18.dp)) {
             Text("${galeria.size} fotos y videos", fontWeight = FontWeight.SemiBold)
             Text(peso(galeria.total()), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(10.dp))
-            Button(
-                onClick = {
-                    modelo.marcarTodas(Pantalla.Papelera, galeria)
-                    ejecutar(Pantalla.Papelera, Accion.Borrar)
-                },
-                modifier = Modifier.fillMaxWidth(), colors = rojo,
-            ) { Text("Borrar para siempre") }
+            BotonBorrar("Borrar para siempre", {
+                modelo.marcarTodas(Pantalla.Papelera, galeria)
+                ejecutar(Pantalla.Papelera, Accion.Borrar)
+            }, Modifier.fillMaxWidth(), !modelo.preparando)
         }
         if (archivos.isNotEmpty()) Column(Modifier.fillMaxWidth().cristal().padding(18.dp)) {
             Text("${archivos.size} archivos", fontWeight = FontWeight.SemiBold)
@@ -229,9 +230,7 @@ private fun Vaciar(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
                 fontWeight = FontWeight.Bold,
             )
             Spacer(Modifier.height(10.dp))
-            Button(onClick = { confirmar = true }, modifier = Modifier.fillMaxWidth(), colors = rojo) {
-                Text("Borrar para siempre")
-            }
+            BotonBorrar("Borrar para siempre", { confirmar = true }, Modifier.fillMaxWidth())
         }
         if (galeria.isNotEmpty() || archivos.isNotEmpty()) TextButton(
             onClick = { modelo.visitar(Pantalla.Papelera, Pantalla.Guiada) },
@@ -271,7 +270,7 @@ fun Recuerdos(modelo: Modelo, ampliar: (Medio) -> Unit) {
                         haceAnos(ano, hoy), Modifier.padding(horizontal = 16.dp),
                         style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
                     )
-                    Apagado("$ano · ${lista.size}", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                    Apagado("$ano · ${if (lista.size == 1) "1 recuerdo" else "${lista.size} recuerdos"}", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

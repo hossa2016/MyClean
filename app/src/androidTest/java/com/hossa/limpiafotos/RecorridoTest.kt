@@ -135,7 +135,7 @@ class RecorridoTest {
             tocar("Usar página")
             Thread.sleep(3000)
             frescos()
-            d.wait(Until.findObject(By.desc("Terminar")), 6000).click()
+            tocar("Listo ·")
             Thread.sleep(1000)
             foto("64_documento")
             tocar("Crear PDF")
@@ -188,6 +188,17 @@ class RecorridoTest {
             tocar("Restaurar")
             Thread.sleep(1500)
             anotar("zip de vuelta: ${f.exists()} ${f.length()}")
+        }
+        paso("desmarcar") {
+            ir(Pantalla.Duplicadas)
+            val antes = marcadas(Pantalla.Duplicadas)
+            tocar("Ninguna")
+            Thread.sleep(500)
+            enModelo { it.analizar() }
+            Thread.sleep(6000)
+            anotar("copias marcadas: $antes; tras quitar la marca y analizar otra vez: ${marcadas(Pantalla.Duplicadas)}")
+            val primera = enModelo { m -> m.duplicadas.first()[1].also { m.alternar(Pantalla.Duplicadas, it) } }
+            anotar("vuelve a marcarse a mano: ${primera!!.id in marcadas(Pantalla.Duplicadas)!!}")
         }
         paso("guiada") {
             ir(Pantalla.Guiada)
@@ -331,10 +342,15 @@ class RecorridoTest {
             ir(Pantalla.Parecidas)
             tocar("Dejar la mejor")
             foto("11_marcadas")
+            anotar("marcadas en Parecidas: ${marcadas(Pantalla.Parecidas)}")
             tocar("Comparar")
             Thread.sleep(1500)
-            repeat(2) { tocar("Me quedo con esta") }
-            d.findObject(By.text("Cerrar"))?.click()
+            repeat(6) {
+                frescos()
+                d.findObject(By.text("Dejar las dos"))?.click()
+                Thread.sleep(700)
+            }
+            anotar("tras «Dejar las dos»: ${marcadas(Pantalla.Parecidas)}")
         }
         paso("mapa") {
             ir(Pantalla.Mapa)
@@ -346,7 +362,7 @@ class RecorridoTest {
         }
         paso("comprimir") {
             ir(Pantalla.Comprimir)
-            tocar("720p")
+            tocar("Ahorra más")
             tocar("viaje")
             tocar("vertical")
             foto("30_marcados")
@@ -362,7 +378,7 @@ class RecorridoTest {
                 val m = android.media.MediaMetadataRetriever().apply { setDataSource(c, conUbicacion(c, v.uri)) }
                 anotar("ubicación en ${v.nombre}: ${m.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_LOCATION)}")
             }
-            tocar("Originales a la papelera")
+            tocar("Quitar")
             foto("33_permiso")
             permitir()
         }
@@ -399,6 +415,10 @@ class RecorridoTest {
             Thread.sleep(1500)
             anotar("fuera de la app, cerrada: ${cerrada()}")
             ir(Pantalla.Privada)
+            // Salir mientras todavía está abriendo tampoco puede dejarla abierta.
+            enModelo { it.abrirCofre(); it.cerrarCofre() }
+            Thread.sleep(2500)
+            anotar("cerrada a mitad de abrir: ${cerrada()}")
             anotar("al volver, cerrada: ${cerrada()}; botón Abrir a la vista: ${d.hasObject(By.text("Abrir"))}")
             tocar("Abrir")
             Thread.sleep(2500)
@@ -420,16 +440,20 @@ class RecorridoTest {
     }
 
     /** Le pregunta a la app misma, sin depender de lo que se lee en pantalla. */
-    private fun cerrada(): Boolean? {
-        var r: Boolean? = null
+    private fun <T> enModelo(bloque: (Modelo) -> T): T? {
+        var r: T? = null
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val a = Stage.entries.flatMap { ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(it) }
                 .filterIsInstance<MainActivity>().lastOrNull()
-            r = a?.let { ViewModelProvider(it)[Modelo::class.java].escondidas == null }
+            r = a?.let { bloque(ViewModelProvider(it)[Modelo::class.java]) }
         }
         frescos()
         return r
     }
+
+    private fun cerrada() = enModelo { it.escondidas == null }
+
+    private fun marcadas(p: Pantalla) = enModelo { it.marcadasEn(p) }
 
     /** UiAutomator guarda copias viejas de la pantalla; esto las bota. */
     private fun frescos() {

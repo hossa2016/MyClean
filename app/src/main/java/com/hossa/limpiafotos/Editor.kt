@@ -1,5 +1,6 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.foundation.selection.selectable
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.net.Uri
@@ -100,7 +101,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Icon
@@ -159,6 +159,8 @@ private val formas = listOf(
 private val colores = listOf(
     Color.White, Color.Black, Color(0xFFFF4D4D), Color(0xFFFFC93C), Color(0xFF3ECF8E), Color(0xFF3FA9F5), Color(0xFFFF7AC6),
 )
+
+private val nombres = colores.zip(listOf("Blanco", "Negro", "Rojo", "Amarillo", "Verde", "Azul", "Rosado")).toMap()
 
 private class Historia {
     var actual by mutableStateOf(Edicion())
@@ -420,7 +422,7 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
         onDismissRequest = { salir = false },
         title = { Text("¿Salir sin guardar?") },
         text = { Text("Se pierden los cambios. La foto original queda igual.") },
-        confirmButton = { TextButton(onClick = cerrar) { Text("Salir", color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { TextButton(onClick = cerrar, colors = textoRojo()) { Text("Salir") } },
         dismissButton = { TextButton(onClick = { salir = false }) { Text("Seguir editando") } },
     )
     guardada?.let { uri ->
@@ -727,7 +729,7 @@ private fun Circulo(icono: ImageVector, texto: String, elegido: Boolean, modifie
         ) {
             Icon(
                 icono, null, Modifier.size(23.dp),
-                tint = if (elegido) (if (isSystemInDarkTheme()) Color(0xFF00352D) else Color.White)
+                tint = if (elegido) sobreMenta
                 else MaterialTheme.colorScheme.onBackground,
             )
         }
@@ -998,7 +1000,8 @@ private fun Paleta(actual: Color, elegir: (Color) -> Unit) {
         colores.forEach { x ->
             val si = x == actual
             Box(
-                Modifier.size(38.dp).clip(CircleShape).clickable { elegir(x) }
+                Modifier.size(44.dp).clip(CircleShape)
+                    .selectable(si, role = Role.RadioButton) { elegir(x) }.semantics { contentDescription = nombres[x] ?: "Color" }
                     .then(if (si) Modifier.border(2.dp, Brush.linearGradient(brillo()), CircleShape) else Modifier)
                     .padding(if (si) 5.dp else 3.dp).background(x, CircleShape)
                     .border(1.dp, Color.White.copy(alpha = .45f), CircleShape),

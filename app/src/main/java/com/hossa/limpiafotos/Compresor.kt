@@ -1,5 +1,7 @@
 package com.hossa.limpiafotos
 
+import android.media.MediaFormat
+import android.content.ContentUris
 import android.app.Application
 import android.content.ContentValues
 import android.media.MediaCodecList
@@ -40,11 +42,12 @@ import kotlin.math.abs
 import kotlin.math.min
 
 enum class Calidad(val texto: String, val lado: Int, val bits: Long) {
-    Alta("1080p · casi igual", 1080, 5_000_000),
-    Media("720p · más ahorro", 720, 2_500_000),
+    Alta("Casi igual", 1080, 5_000_000),
+    Media("Ahorra más", 720, 2_500_000),
 }
 
-class Comprimido(val original: Medio, val nuevoPeso: Long, val error: String?)
+/** [nueva] es el id de la copia en la galería. [hdr]: el original tenía más brillo y color del que guarda la copia. */
+class Comprimido(val original: Medio, val nuevoPeso: Long, val error: String?, val nueva: Long = -1, val hdr: Boolean = false)
 
 @OptIn(UnstableApi::class)
 class Compresor private constructor(private val app: Application) {
@@ -92,7 +95,7 @@ class Compresor private constructor(private val app: Application) {
                     avance = 0f
                     actual = m
                     val r = try {
-                        Comprimido(m, uno(m, c), null)
+                        uno(m, c)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -175,7 +178,20 @@ class Compresor private constructor(private val app: Application) {
         }
     }
 
-    private suspend fun uno(m: Medio, c: Calidad): Long {
+    private fun esHdr(m: Medio): Boolean {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(app, m.uri)
+            val t = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COLOR_TRANSFER)?.toIntOrNull()
+            t == MediaFormat.COLOR_TRANSFER_ST2084 || t == MediaFormat.COLOR_TRANSFER_HLG
+        } catch (e: Exception) {
+            false
+        } finally {
+            r.release()
+        }
+    }
+
+    private suspend fun uno(m: Medio, c: Calidad): Comprimido {
         val salida = temporal()
         val (w, h, dur) = withContext(Dispatchers.IO) {
             salida.delete()
@@ -197,8 +213,8 @@ class Compresor private constructor(private val app: Application) {
             check(nw > 0 && nh > 0 && (nw > nh) == (w > h)) { "El resultado quedó mal orientado" }
             check(peso < m.peso * 9 / 10) { "Ya estaba bien comprimido" }
             FechaMp4.poner(salida, m.momento)
-            guardar(m, salida, "${c.lado}p")
-            peso
+            val uri = guardar(m, salida, "${c.lado}p")
+            Comprimido(m, peso, null, ContentUris.parseId(uri), esHdr(m))
         }
     }
 

@@ -46,7 +46,7 @@ ir('Privada'); sh('shell', 'locksettings', 'set-pin', '1234')
 tocar('Abrir'); time.sleep(2); sh('shell', 'input', 'text', '1234'); sh('shell', 'input', 'keyevent', '66'); time.sleep(4)
 print('carpeta privada tras actualizar:', [x for x, _ in nodos() if 'guardada' in x or 'leer' in x])
 sh('shell', 'locksettings', 'clear', '--old', '1234')
-ir('Comprimir'); tocar('720p')
+ir('Comprimir'); tocar('Ahorra más')
 n = [(x, p) for x, p in nodos() if x.endswith('.mp4') or '\u2192' in x]
 print('videos', [x for x, _ in n])
 if n:

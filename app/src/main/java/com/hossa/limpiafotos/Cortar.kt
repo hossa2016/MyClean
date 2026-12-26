@@ -203,7 +203,7 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
             if (k.cortando) {
                 LinearProgressIndicator(progress = { k.avance }, modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Apagado("Recortando ${(k.avance * 100).toInt()} % · deja la app abierta", Modifier.weight(1f))
+                    Apagado("Recortando ${(k.avance * 100).toInt()} % · puedes usar otras apps", Modifier.weight(1f))
                     TextButton(onClick = { k.cancelar() }) { Text("Cancelar") }
                 }
             } else {
@@ -265,7 +265,7 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
             confirmButton = { TextButton(onClick = { compartir(c, uri, "video/mp4") }) { Text("Compartir") } },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { hecho = null }) { Text("Seguir") }
+                    TextButton(onClick = { hecho = null }) { Text("Seguir editando") }
                     TextButton(onClick = cerrar) { Text("Listo") }
                 }
             },

@@ -67,7 +67,7 @@ private class AppUsada(val paquete: String, val nombre: String, val icono: Image
 
 private enum class Medida(val texto: String, val minimo: Long, val serie: (AppUsada) -> LongArray) {
     Pantalla("En pantalla", UN_MINUTO, { it.pantalla }),
-    Fondo("Segundo plano", UN_MINUTO, { it.fondo }),
+    Fondo("Sin abrirla", UN_MINUTO, { it.fondo }),
     Moviles("Datos móviles", CIEN_KB, { it.moviles }),
     Wifi("Wi-Fi", CIEN_KB, { it.wifi }),
 }

@@ -171,7 +171,6 @@ fun Archivos(
         }
     }
     val elegidos = remember(todos, marcados) { todos.orEmpty().filter { it.ruta in marcados } }
-    val pesoElegido = Formatter.formatShortFileSize(c, elegidos.sumOf { it.peso })
 
     fun tirarElegidos() {
         borrando = true
@@ -195,16 +194,12 @@ fun Archivos(
             }
         },
         abajo = {
-            if (elegidos.isNotEmpty()) Surface(color = Color.Transparent) {
-                Button(
-                    onClick = { if (elegidos.any { it.esCopiaDeWhatsApp }) confirmar = true else tirarElegidos() },
-                    enabled = !borrando,
-                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                ) { Text(if (borrando) "Moviendo…" else "A la papelera ${elegidos.size} · $pesoElegido") }
+            if (elegidos.isNotEmpty()) BarraElegidas(elegidos(elegidos.size, elegidos.sumOf { it.peso })) {
+                BotonBorrar(
+                    if (borrando) "Moviendo…" else "A la papelera",
+                    { if (elegidos.any { it.esCopiaDeWhatsApp }) confirmar = true else tirarElegidos() },
+                    Modifier.weight(1f), !borrando,
+                )
             }
         },
     ) { relleno ->
@@ -256,7 +251,7 @@ fun Archivos(
             TextButton(onClick = {
                 confirmar = false
                 tirarElegidos()
-            }) { Text("Mover igual", color = MaterialTheme.colorScheme.error) }
+            }, colors = textoRojo()) { Text("Mover igual") }
         },
         dismissButton = { TextButton(onClick = { confirmar = false }) { Text("Cancelar") } },
     )
@@ -278,20 +273,12 @@ fun ArchivosTirados(modelo: Modelo, arriba: @Composable () -> Unit) {
             }) { Text(if (elegidos.size == todos.size) "Ninguno" else "Todos") }
         },
         abajo = {
-            if (elegidos.isNotEmpty()) Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            if (elegidos.isNotEmpty()) BarraElegidas(elegidos(elegidos.size, elegidos.sumOf { it.peso })) {
                 OutlinedButton(onClick = {
                     modelo.restaurarArchivos(elegidos)
                     marcados = emptySet()
                 }) { Text("Restaurar") }
-                Button(
-                    onClick = { confirmar = true }, modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                ) { Text("Borrar ${elegidos.size} · ${peso(elegidos.sumOf { it.peso })}", maxLines = 1) }
+                BotonBorrar("Borrar", { confirmar = true }, Modifier.weight(1f))
             }
         },
     ) { relleno ->
@@ -308,7 +295,7 @@ fun ArchivosTirados(modelo: Modelo, arriba: @Composable () -> Unit) {
                         val a = remember(e.clave) {
                             Archivo(
                                 e.archivo.path, e.nombre, "Estaba en ${File(e.original).parentFile?.name.orEmpty()}", e.peso,
-                                e.fecha, Tipo.de(e.nombre),
+                                if (e.fecha == Long.MAX_VALUE) System.currentTimeMillis() else e.fecha, Tipo.de(e.nombre),
                             )
                         }
                         FilaArchivo(a, e.clave in marcados, null) {
@@ -331,9 +318,20 @@ fun BorrarParaSiempre(cuantos: Int, bytes: Long, cancelar: () -> Unit, borrar: (
     onDismissRequest = cancelar,
     title = { Text("¿Borrar para siempre?") },
     text = { Text("$cuantos archivos, ${peso(bytes)}. Esto ya no se puede deshacer.") },
-    confirmButton = { TextButton(onClick = borrar) { Text("Borrar", color = MaterialTheme.colorScheme.error) } },
+    confirmButton = { TextButton(onClick = borrar, colors = textoRojo()) { Text("Borrar") } },
     dismissButton = { TextButton(onClick = cancelar) { Text("Cancelar") } },
 )
+
+private fun haceCuanto(fecha: Long): String {
+    val dias = (System.currentTimeMillis() - fecha) / 86_400_000
+    return when {
+        dias < 1 -> "hoy"
+        dias < 2 -> "ayer"
+        dias < 60 -> "hace $dias días"
+        dias < 730 -> "hace ${dias / 30} meses"
+        else -> "hace ${dias / 365} años"
+    }
+}
 
 @Composable
 private fun FilaArchivo(a: Archivo, marcado: Boolean, ver: (() -> Unit)?, alternar: () -> Unit) {
@@ -360,16 +358,12 @@ private fun FilaArchivo(a: Archivo, marcado: Boolean, ver: (() -> Unit)?, altern
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                "${Formatter.formatShortFileSize(c, a.peso)} · " +
-                    DateUtils.formatDateTime(
-                        c, a.fecha, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or
-                            DateUtils.FORMAT_ABBREV_MONTH,
-                    ),
+                "${Formatter.formatShortFileSize(c, a.peso)} · ${haceCuanto(a.fecha)}",
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        if (ver != null) TextButton(onClick = ver) { Text("Abrir") }
+        if (ver != null) BotonIcono(Iconos.ver, "Abrir ${a.nombre}", ver, lado = 42.dp)
     }
 }

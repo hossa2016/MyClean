@@ -1,5 +1,12 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
+import android.os.PersistableBundle
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -144,9 +151,10 @@ private object Leidos {
     private fun ajustes(c: Context) = c.getSharedPreferences("limpia", Context.MODE_PRIVATE)
 
     fun lista(c: Context): List<String> =
-        ajustes(c).getString("codigos", "").orEmpty().split('\u0001').filter { it.isNotEmpty() }
+        ajustes(c).getString("codigos", "").orEmpty().split('\u0001').filter { it.isNotEmpty() && !Codigos.esSecreto(it) }
 
     fun anotar(c: Context, t: String) {
+        if (Codigos.esSecreto(t)) return
         val l = (listOf(t) + lista(c).filter { it != t }).take(10)
         ajustes(c).edit().putString("codigos", l.joinToString("\u0001")).apply()
     }
@@ -179,7 +187,7 @@ private fun girada(i: ImageProxy): Bitmap {
     val b = i.toBitmap()
     if (i.imageInfo.rotationDegrees == 0) return b
     val m = Matrix().apply { postRotate(i.imageInfo.rotationDegrees.toFloat()) }
-    return Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true)
+    return Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true).also { if (it !== b) b.recycle() }
 }
 
 private class Pagina(val archivo: File, val mini: Bitmap)
@@ -304,7 +312,13 @@ fun Escaner(modelo: Modelo) {
                 object : ImageCapture.OnImageCapturedCallback() {
                     override fun onCaptureSuccess(image: ImageProxy) {
                         alcance.launch {
-                            tomada = withContext(Dispatchers.Default) { image.use { girada(it) } }
+                            try {
+                                tomada = withContext(Dispatchers.Default) { image.use { girada(it) } }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Throwable) {
+                                modelo.mensaje = "No alcanzó la memoria para esa foto. Cierra otras apps e intenta de nuevo"
+                            }
                             ocupado = null
                         }
                     }
@@ -419,9 +433,9 @@ fun Escaner(modelo: Modelo) {
         title = { Text("¿Salir sin crear el PDF?") },
         text = { Text("Se pierden las ${paginas.size} páginas que escaneaste.") },
         confirmButton = {
-            TextButton(onClick = { modelo.atras() }) { Text("Salir", color = MaterialTheme.colorScheme.error) }
+            TextButton(onClick = { modelo.atras() }, colors = textoRojo()) { Text("Salir") }
         },
-        dismissButton = { TextButton(onClick = { salir = false }) { Text("Seguir") } },
+        dismissButton = { TextButton(onClick = { salir = false }) { Text("Seguir aquí") } },
     )
 }
 
@@ -458,21 +472,7 @@ private fun Paginas(paginas: List<Pagina>, terminar: () -> Unit) {
         Spacer(Modifier.size(54.dp))
         return
     }
-    Box(Modifier.size(62.dp).clickable(onClickLabel = "Terminar", onClick = terminar)) {
-        Image(
-            paginas.last().mini.asImageBitmap(), "Terminar",
-            Modifier.size(54.dp).align(Alignment.BottomStart).clip(RoundedCornerShape(14.dp))
-                .border(2.dp, Color.White, RoundedCornerShape(14.dp)),
-            contentScale = ContentScale.Crop,
-        )
-        Text(
-            "${paginas.size}",
-            Modifier.align(Alignment.TopEnd).background(MaterialTheme.colorScheme.primary, CircleShape)
-                .padding(horizontal = 8.dp, vertical = 2.dp),
-            color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold,
-            style = MaterialTheme.typography.labelMedium,
-        )
-    }
+    Button(onClick = terminar) { Text("Listo · ${paginas.size}", maxLines = 1) }
 }
 
 /** Primero muestra a dónde lleva; abrir es siempre decisión de la persona. */
@@ -485,7 +485,20 @@ private fun TarjetaCodigo(x: Codigo, modelo: Modelo, otro: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (x.tipo == TipoCodigo.Enlace) Text("Lleva a", color = Color.White.copy(alpha = .7f))
-        Text(
+        // La dirección va completa y con su dueño resaltado: cortarla podría esconder justo lo que importa.
+        if (x.tipo == TipoCodigo.Enlace) {
+            val dueno = Codigos.dueno(x.titulo)
+            LetraContenida(1.3f) {
+                Text(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = Color.White.copy(alpha = .6f))) { append(x.titulo.removeSuffix(dueno)) }
+                        withStyle(SpanStyle(color = Color.White, fontWeight = FontWeight.Bold)) { append(dueno) }
+                    },
+                    Modifier.heightIn(max = 190.dp).verticalScroll(rememberScrollState()),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+            }
+        } else Text(
             x.titulo, color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
@@ -517,7 +530,12 @@ private fun TarjetaCodigo(x: Codigo, modelo: Modelo, otro: () -> Unit) {
                 val clave = if (x.tipo == TipoCodigo.Wifi) Regex("(?:^|;)P:((?:\\\\.|[^;])*)").find(x.texto.drop(5))
                     ?.groupValues?.get(1)?.replace(Regex("\\\\(.)"), "$1") else null
                 c.getSystemService(ClipboardManager::class.java)
-                    .setPrimaryClip(ClipData.newPlainText("Código", clave ?: x.texto))
+                    .setPrimaryClip(ClipData.newPlainText("Código", clave ?: x.texto).apply {
+                        // Android la oculta en la vista previa del portapapeles.
+                        if (Codigos.esSecreto(x.texto)) description.extras = PersistableBundle().apply {
+                            putBoolean("android.content.extra.IS_SENSITIVE", true)
+                        }
+                    })
                 modelo.mensaje = if (clave != null) "Clave copiada" else "Copiado"
             }) { Text(if (x.tipo == TipoCodigo.Wifi) "Copiar clave" else "Copiar") }
             TextButton(onClick = otro) { Text("Leer otro") }
@@ -626,8 +644,8 @@ private fun Armar(
                                 ) { haciendo = it }
                             } catch (e: CancellationException) {
                                 throw e
-                            } catch (e: Exception) {
-                                modelo.mensaje = e.message ?: "No pude crear el PDF"
+                            } catch (e: Throwable) {
+                                modelo.mensaje = falloPdf(e)
                             }
                             haciendo = 0
                         }

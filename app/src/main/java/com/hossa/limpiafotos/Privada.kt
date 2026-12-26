@@ -1,5 +1,12 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
@@ -104,6 +111,7 @@ private fun desbloquear(c: Context, avisar: (String) -> Unit, listo: () -> Unit)
         )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
     val c = LocalContext.current
@@ -112,6 +120,7 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
     var marcadas by remember { mutableStateOf<Set<String>>(emptySet()) }
     var viendo by remember { mutableStateOf<Escondida?>(null) }
     var borrar by remember { mutableStateOf(false) }
+    var eligiendo by remember { mutableStateOf(false) }
 
     // Ni capturas de pantalla ni vista previa en la lista de apps recientes.
     DisposableEffect(Unit) {
@@ -150,11 +159,28 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
     val lista = modelo.escondidas
     if (lista == null) Box {
         val cerrado = modelo.trabajoCofre
-        Marco("Carpeta privada", salir) { relleno ->
+        Marco(
+            "Carpeta privada", salir,
+            // Fijo abajo: con letra muy grande no puede quedar fuera de la pantalla.
+            abajo = {
+                Button(
+                    onClick = { desbloquear(c, { modelo.mensaje = it }) { modelo.abrirCofre() } },
+                    enabled = modelo.trabajoCofre == null,
+                    modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
+                ) { Text("Abrir") }
+            },
+        ) { relleno ->
             Column(
-                Modifier.fillMaxSize().padding(relleno).padding(24.dp),
+                Modifier.fillMaxSize().padding(relleno).verticalScroll(rememberScrollState()).padding(24.dp),
                 verticalArrangement = Arrangement.Center,
             ) {
+                modelo.falloCofre?.let {
+                    Column(Modifier.fillMaxWidth().cristal(RoundedCornerShape(18.dp)).padding(16.dp)) {
+                        Text("Tus fotos siguen guardadas", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+                        Text(it)
+                    }
+                    Spacer(Modifier.height(18.dp))
+                }
                 Text("Tus fotos y videos, bajo llave", style = MaterialTheme.typography.headlineMedium)
                 Spacer(Modifier.height(12.dp))
                 Text("Se guardan cifradas y desaparecen de la galería. Se abren con tu huella, o con el PIN o patrón del teléfono.")
@@ -168,12 +194,6 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
                 }
                 Spacer(Modifier.height(8.dp))
                 TextButton(onClick = { elegirCopia.launch(arrayOf("*/*")) }) { Text("Recuperar desde una copia") }
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = { desbloquear(c, { modelo.mensaje = it }) { modelo.abrirCofre() } },
-                    enabled = modelo.trabajoCofre == null,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Abrir") }
             }
         }
         cerrado?.let { Trabajando(it) }
@@ -199,34 +219,40 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
             salir,
             acciones = {
                 if (elegidas.isEmpty()) TextButton(onClick = { agregando = true }) { Text("Agregar") }
-                else TextButton(onClick = { marcadas = emptySet() }) { Text("Ninguna") }
+                else TextButton(onClick = {
+                    marcadas = emptySet()
+                    eligiendo = false
+                }) { Text("Ninguna") }
             },
             abajo = {
-                if (elegidas.isNotEmpty()) Surface(color = Color.Transparent) {
-                    Row(
-                        Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        OutlinedButton(onClick = { borrar = true }) { Text("Borrar") }
-                        Button(
-                            onClick = {
-                                modelo.sacarDelCofre(elegidas)
-                                marcadas = emptySet()
-                            },
-                            modifier = Modifier.weight(1f),
-                        ) { Text("Devolver a la galería (${elegidas.size})") }
-                    }
+                if (elegidas.isNotEmpty()) BarraElegidas(elegidos(elegidas.size, elegidas.sumOf { it.peso })) {
+                    BotonIcono(Iconos.basura, "Borrar", { borrar = true }, lado = 50.dp)
+                    Button(
+                        onClick = {
+                            modelo.sacarDelCofre(elegidas)
+                            marcadas = emptySet()
+                            eligiendo = false
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Devolver a la galería") }
                 }
             },
         ) { relleno ->
-            if (lista.isEmpty()) Vacio(relleno, "Todavía no hay fotos aquí")
+            if (lista.isEmpty()) Vacio(
+                relleno,
+                if (modelo.ilegibles > 0) "Hay ${modelo.ilegibles} que no se pueden leer porque el archivo está dañado. " +
+                    "Si tienes una copia de seguridad, recupérala."
+                else "Todavía no hay fotos aquí",
+            )
             else Column(Modifier.fillMaxSize().padding(relleno)) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Apagado(if (lista.size == 1) "1 guardada" else "${lista.size} guardadas", Modifier.weight(1f))
-                    TextButton(onClick = { copiando = true }) { Text("Hacer copia") }
+                    TextButton(onClick = { eligiendo = !eligiendo }) { Text(if (eligiendo) "Ver" else "Elegir") }
+                    Spacer(Modifier.size(8.dp))
+                    TextButton(onClick = { copiando = true }) { Text("Copia") }
                 }
                 if (modelo.ilegibles > 0) Text(
                     "Hay ${modelo.ilegibles} que no se pueden leer: el archivo está dañado.",
@@ -246,13 +272,26 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
                         }
                         Box(
                             Modifier.aspectRatio(1f).clip(forma).background(MaterialTheme.colorScheme.surfaceVariant)
-                                .clickable { if (marcadas.isEmpty()) viendo = e else marcadas = if (si) marcadas - e.clave else marcadas + e.clave }
+                                .combinedClickable(
+                                    onLongClick = { marcadas = marcadas + e.clave }, onLongClickLabel = "Elegir",
+                                    onClickLabel = if (eligiendo || marcadas.isNotEmpty()) "Elegir" else "Ver",
+                                ) {
+                                    if (marcadas.isEmpty() && !eligiendo) viendo = e
+                                    else marcadas = if (si) marcadas - e.clave else marcadas + e.clave
+                                }
+                                .semantics { selected = si }
                                 .then(if (si) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, forma) else Modifier),
                         ) { mini?.let { Image(it, e.nombre, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                             if (e.esVideo) Icon(
                                 Icons.Filled.PlayArrow, null,
                                 Modifier.align(Alignment.Center).size(38.dp).background(Color.Black.copy(alpha = .5f), CircleShape).padding(6.dp),
                                 tint = Color.White,
+                            )
+                            if (si) Icon(
+                                Iconos.listo, null,
+                                Modifier.align(Alignment.TopEnd).padding(8.dp).size(26.dp)
+                                    .background(MaterialTheme.colorScheme.primary, CircleShape).padding(4.dp),
+                                tint = sobreMenta,
                             )
                         }
                     }
@@ -288,7 +327,7 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
                 borrar = false
                 modelo.borrarDelCofre(elegidas)
                 marcadas = emptySet()
-            }) { Text("Borrar", color = MaterialTheme.colorScheme.error) }
+            }, colors = textoRojo()) { Text("Borrar") }
         },
         dismissButton = { TextButton(onClick = { borrar = false }) { Text("Cancelar") } },
     )
@@ -348,6 +387,7 @@ private fun VerVideo(modelo: Modelo, e: Escondida, cerrar: () -> Unit, marcar: (
     var fallo by remember { mutableStateOf(false) }
     var forma by remember { mutableStateOf(16f / 9) }
     var andando by remember { mutableStateOf(false) }
+    var listo by remember { mutableStateOf(false) }
     var punto by remember { mutableStateOf(0f) }
     val r = remember { MediaPlayer() }
     val lector = remember { intentar { modelo.cofre.lector(e) } }
@@ -369,6 +409,8 @@ private fun VerVideo(modelo: Modelo, e: Escondida, cerrar: () -> Unit, marcar: (
             else AndroidView(
                 factory = { x ->
                     SurfaceView(x).apply {
+                        // El video va en su propia capa: también hay que pedirle que no salga en capturas.
+                        setSecure(true)
                         holder.addCallback(object : SurfaceHolder.Callback {
                             override fun surfaceCreated(h: SurfaceHolder) {
                                 try {
@@ -382,6 +424,7 @@ private fun VerVideo(modelo: Modelo, e: Escondida, cerrar: () -> Unit, marcar: (
                                     })
                                     r.setOnPreparedListener {
                                         if (it.videoWidth > 0) forma = it.videoWidth.toFloat() / it.videoHeight
+                                        listo = true
                                         it.start()
                                         andando = true
                                     }
@@ -407,14 +450,14 @@ private fun VerVideo(modelo: Modelo, e: Escondida, cerrar: () -> Unit, marcar: (
         Column(Modifier.padding(horizontal = 14.dp)) {
             Slider(punto, {
                 punto = it
-                if (!fallo) r.seekTo((it * r.duration).toLong(), MediaPlayer.SEEK_CLOSEST)
+                if (listo && !fallo) r.seekTo((it * r.duration).toLong(), MediaPlayer.SEEK_CLOSEST)
             }, descripcion = "Posición")
             Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(onClick = marcar) { Text("Marcar", color = Color.White) }
                 TextButton(onClick = {
                     if (andando) r.pause() else r.start()
                     andando = !andando
-                }, enabled = !fallo) { Text(if (andando) "Pausar" else "Ver", color = Color.White) }
+                }, enabled = listo && !fallo) { Text(if (andando) "Pausar" else "Ver", color = Color.White) }
                 TextButton(onClick = cerrar) { Text("Cerrar", color = Color.White) }
             }
         }
@@ -429,7 +472,9 @@ private fun PedirContrasena(titulo: String, ayuda: String, nueva: Boolean, cance
     val teclado = KeyboardOptions(keyboardType = KeyboardType.Password)
     val falta = when {
         !nueva -> if (una.isEmpty()) "" else null
-        una.length < 8 -> "Mínimo 8 caracteres"
+        una.length < 12 -> "Mínimo 12 caracteres. Sirven cuatro palabras al azar."
+        una.all { it.isDigit() } -> "Solo números es fácil de adivinar. Agrega palabras."
+        una.toSet().size < 5 -> "Es muy repetitiva. Usa palabras distintas."
         una != otra -> "Las dos deben ser iguales"
         else -> null
     }

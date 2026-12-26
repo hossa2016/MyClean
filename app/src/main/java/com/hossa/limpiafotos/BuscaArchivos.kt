@@ -9,7 +9,7 @@ enum class Tipo(val texto: String, vararg val extensiones: String) {
     Documentos(
         "Documentos", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv", "epub",
     ),
-    Apk("APK", "apk", "xapk", "apks", "apkm"),
+    Apk("Instaladores", "apk", "xapk", "apks", "apkm"),
     Comprimidos("Comprimidos", "zip", "rar", "7z", "tar", "gz", "iso"),
     Otros("Otros");
 

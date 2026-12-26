@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,7 +26,6 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -55,23 +53,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.max
 
-private val Claro = lightColorScheme(
-    primary = Color(0xFF0B6B5D),
-    onPrimary = Color.White,
-    background = Color(0xFFEFF3F1),
-    onBackground = Color(0xFF101614),
-    surface = Color(0xFFF7FAF8),
-    onSurface = Color(0xFF101614),
-    surfaceVariant = Color(0xFFDFE7E3),
-    onSurfaceVariant = Color(0xFF46524D),
-    surfaceContainer = Color(0xFFF7FAF8),
-    surfaceContainerHigh = Color(0xFFF7FAF8),
-    secondaryContainer = Color(0xFFBFE8DE),
-    onSecondaryContainer = Color(0xFF00201A),
-    error = Color(0xFFB8452A),
-    onError = Color.White,
-)
-
 private val Oscuro = darkColorScheme(
     primary = Color(0xFF6FE0C8),
     onPrimary = Color(0xFF00382F),
@@ -97,10 +78,10 @@ object Tonos {
 
 @Composable
 fun Tema(contenido: @Composable () -> Unit) {
-    val oscuro = isSystemInDarkTheme()
-    MaterialTheme(colorScheme = if (oscuro) Oscuro else Claro) {
+    // Siempre sobre negro, aunque el teléfono esté en modo claro: el cristal está pensado para eso.
+    MaterialTheme(colorScheme = Oscuro) {
         val fondo = MaterialTheme.colorScheme.background
-        val fuerza = if (oscuro) 0.30f else 0.38f
+        val fuerza = 0.30f
         // Luces quietas detrás del cristal: animarlas gastaría batería sin parar.
         Box(
             Modifier.fillMaxSize().background(fondo).drawBehind {
@@ -123,19 +104,9 @@ fun Tema(contenido: @Composable () -> Unit) {
 }
 
 /** Cristal: relleno translúcido, borde que brilla arriba y un reflejo suave. */
-@Composable
 fun Modifier.cristal(forma: Shape = RoundedCornerShape(24.dp)): Modifier {
-    val oscuro = isSystemInDarkTheme()
-    val relleno = if (oscuro) {
-        listOf(Color.White.copy(alpha = 0.15f), Color.White.copy(alpha = 0.05f))
-    } else {
-        listOf(Color.White.copy(alpha = 0.80f), Color.White.copy(alpha = 0.50f))
-    }
-    val borde = if (oscuro) {
-        listOf(Color.White.copy(alpha = 0.50f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.22f))
-    } else {
-        listOf(Color.White, Color.White.copy(alpha = 0.35f), Color(0x33809A92))
-    }
+    val relleno = listOf(Color.White.copy(alpha = 0.15f), Color.White.copy(alpha = 0.05f))
+    val borde = listOf(Color.White.copy(alpha = 0.50f), Color.White.copy(alpha = 0.06f), Color.White.copy(alpha = 0.22f))
     return this.clip(forma)
         .background(Brush.linearGradient(relleno))
         .border(1.dp, Brush.linearGradient(borde), forma)
@@ -260,7 +231,7 @@ fun Celebracion(bytes: Long, cerrar: () -> Unit) {
     }
     val color = MaterialTheme.colorScheme.primary
     Box(
-        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background.copy(alpha = 0.97f))
+        Modifier.fillMaxSize().background(Color.Black)
             .clickable(onClick = cerrar),
         contentAlignment = Alignment.Center,
     ) {

@@ -59,7 +59,10 @@ class Recordatorio(contexto: Context, parametros: WorkerParameters) : CoroutineW
                 NotificationChannel(NOMBRE, "Recordatorio semanal", NotificationManager.IMPORTANCE_DEFAULT),
             )
             val abrir = PendingIntent.getActivity(
-                c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
+                c, 20,
+                Intent(c, MainActivity::class.java).putExtra("pantalla", Pantalla.Guiada.name)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             gestor.notify(
                 1,

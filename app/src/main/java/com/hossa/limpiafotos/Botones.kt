@@ -1,5 +1,11 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.indication
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -11,7 +17,6 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -70,10 +75,40 @@ import kotlin.math.min
 // Estos controles tienen el mismo nombre que los de Material a propósito: así toda la app usa estos.
 
 /** Degradado de la marca: menta que se va a azul agua. */
+private val menta = listOf(Color(0xFFA6F5E3), Color(0xFF5BD9C1), Color(0xFF4DB9DD))
+val sobreMenta = Color(0xFF00352D)
+
+fun brillo(): List<Color> = menta
+
+/** Coral, siempre y solo para lo que quita algo. */
 @Composable
-fun brillo(): List<Color> =
-    if (isSystemInDarkTheme()) listOf(Color(0xFFA6F5E3), Color(0xFF5BD9C1), Color(0xFF4DB9DD))
-    else listOf(Color(0xFF1FA38F), Color(0xFF0B7565), Color(0xFF0A5F80))
+fun rojo(): ButtonColors = ButtonDefaults.buttonColors(
+    containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError,
+)
+
+@Composable
+fun textoRojo(): ButtonColors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+
+/** El mismo botón en toda la app para mandar algo a la papelera o borrarlo. */
+@Composable
+fun BotonBorrar(texto: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) =
+    Button(onClick, modifier, enabled, rojo()) {
+        Icon(Iconos.basura, null, Modifier.size(22.dp))
+        Text(texto, maxLines = 1)
+    }
+
+/** Barra de abajo con lo elegido: la cantidad va en su propia línea para que nunca se corte. */
+@Composable
+fun BarraElegidas(cuantas: String, botones: @Composable RowScope.() -> Unit) = Column(
+    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+) {
+    Text(
+        cuantas, Modifier.fillMaxWidth(), fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+        color = MaterialTheme.colorScheme.onBackground,
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), content = botones)
+}
 
 @Composable
 private fun Modifier.hundir(toque: MutableInteractionSource): Modifier {
@@ -118,7 +153,7 @@ fun Button(
         .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = .75f), Color.White.copy(alpha = .10f))), CircleShape)
     else Modifier.cristal(CircleShape)
     Contenido(
-        if (enabled) colors?.contentColor ?: if (isSystemInDarkTheme()) Color(0xFF00352D) else Color.White
+        if (enabled) colors?.contentColor ?: sobreMenta
         else MaterialTheme.colorScheme.onBackground.copy(alpha = .40f),
         true, content,
         modifier.hundir(toque).then(fondo).clip(CircleShape)
@@ -145,17 +180,14 @@ fun OutlinedButton(
 @Composable
 fun FilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit, modifier: Modifier = Modifier) {
     val toque = remember { MutableInteractionSource() }
-    val oscuro = isSystemInDarkTheme()
     val blanco = Color.White
     // La misma cadena de capas en los dos estados: solo cambian los colores.
     val fondo = if (selected) brillo()
-    else if (oscuro) listOf(blanco.copy(alpha = .15f), blanco.copy(alpha = .05f))
-    else listOf(blanco.copy(alpha = .80f), blanco.copy(alpha = .50f))
+    else listOf(blanco.copy(alpha = .15f), blanco.copy(alpha = .05f))
     val borde = if (selected) listOf(blanco.copy(alpha = .75f), blanco.copy(alpha = .20f))
-    else if (oscuro) listOf(blanco.copy(alpha = .45f), blanco.copy(alpha = .10f))
-    else listOf(blanco, Color(0x33809A92))
+    else listOf(blanco.copy(alpha = .45f), blanco.copy(alpha = .10f))
     Contenido(
-        if (selected) if (oscuro) Color(0xFF00352D) else blanco else MaterialTheme.colorScheme.onBackground,
+        if (selected) sobreMenta else MaterialTheme.colorScheme.onBackground,
         false, { label() },
         modifier.padding(vertical = 4.dp).hundir(toque).clip(CircleShape)
             .drawBehind {
@@ -166,7 +198,7 @@ fun FilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> 
                     CornerRadius(size.height / 2), style = Stroke(g),
                 )
             }
-            .clickable(toque, ripple(), role = Role.Tab, onClick = onClick)
+            .selectable(selected, toque, ripple(), role = Role.Tab, onClick = onClick)
             .heightIn(min = 40.dp).padding(horizontal = 16.dp, vertical = 8.dp),
     )
 }
@@ -192,12 +224,15 @@ fun TextButton(
 @Composable
 fun BotonIcono(
     icono: ImageVector, descripcion: String, onClick: () -> Unit, modifier: Modifier = Modifier,
-    enabled: Boolean = true, lado: Dp = 46.dp,
+    enabled: Boolean = true, lado: Dp = 48.dp,
 ) {
     val toque = remember { MutableInteractionSource() }
+    // Aunque se dibuje más chico, el dedo tiene siempre al menos 48 dp.
     Box(
-        modifier.size(lado).hundir(toque).cristal(CircleShape)
-            .clickable(toque, ripple(), enabled, descripcion, Role.Button, onClick = onClick),
+        modifier.size(max(lado.value, 48f).dp)
+            .clickable(toque, null, enabled, descripcion, Role.Button, onClick = onClick)
+            .padding(max(0f, (48f - lado.value) / 2).dp)
+            .hundir(toque).cristal(CircleShape).indication(toque, ripple()),
         contentAlignment = Alignment.Center,
     ) {
         Icon(

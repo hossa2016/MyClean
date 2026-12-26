@@ -106,7 +106,7 @@ fun Inicio(modelo: Modelo, parcial: Boolean, pedirAcceso: () -> Unit, posicion: 
         }
         item {
             Button(onClick = {
-                modelo.pasoGuia = 0
+                modelo.empezarGuia()
                 modelo.pantalla = Pantalla.Guiada
             }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Iconos.magia, null, Modifier.size(24.dp))
@@ -232,17 +232,17 @@ private fun Tarjeta(titulo: String, texto: String, fondo: Medio?, modifier: Modi
     Box(modifier.cristal().clickable(onClick = abrir)) {
         if (fondo != null) {
             Foto(fondo, 384, Modifier.fillMaxSize(), ContentScale.Crop)
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.10f),
-                        0.45f to Color.Black.copy(alpha = 0.25f),
-                        1f to Color.Black.copy(alpha = 0.85f),
-                    ),
-                ),
-            )
         }
-        Column(Modifier.align(Alignment.BottomStart).padding(14.dp)) {
+        // El velo nace justo encima del texto, así se lee aunque la foto sea blanca.
+        val velo = if (fondo == null) Modifier else Modifier.background(
+            Brush.verticalGradient(
+                0f to Color.Transparent, 0.30f to Color.Black.copy(alpha = 0.60f), 1f to Color.Black.copy(alpha = 0.82f),
+            ),
+        )
+        Column(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().then(velo)
+                .padding(start = 14.dp, end = 14.dp, top = if (fondo == null) 14.dp else 40.dp, bottom = 14.dp),
+        ) {
             val color = if (fondo != null) Color.White else MaterialTheme.colorScheme.onBackground
             Text(titulo, color = color, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(texto, color = color.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall, maxLines = 2)

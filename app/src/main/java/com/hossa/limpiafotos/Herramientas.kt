@@ -1,5 +1,8 @@
 package com.hossa.limpiafotos
 
+import android.text.format.Formatter
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import android.app.usage.StorageStatsManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -117,7 +120,7 @@ fun FotoConZoom(m: Medio, zoom: Zoom, modifier: Modifier) {
 
 /** Eliminatoria: la que eliges se compara con la siguiente del grupo. */
 @Composable
-fun Comparar(grupo: List<Medio>, terminar: (perdedoras: Set<Long>, ganadora: Long) -> Unit, cerrar: () -> Unit) {
+fun Comparar(grupo: List<Medio>, terminar: (perdedoras: Set<Long>) -> Unit, cerrar: () -> Unit) {
     var campeona by remember { mutableStateOf(grupo.first()) }
     var turno by remember { mutableIntStateOf(1) }
     var perdedoras by remember { mutableStateOf<Set<Long>>(emptySet()) }
@@ -128,7 +131,7 @@ fun Comparar(grupo: List<Medio>, terminar: (perdedoras: Set<Long>, ganadora: Lon
         val p = if (pierde != null) perdedoras + pierde.id else perdedoras
         perdedoras = p
         campeona = gana
-        if (turno + 1 >= grupo.size) terminar(p, gana.id) else turno++
+        if (turno + 1 >= grupo.size) terminar(p) else turno++
     }
 
     Dialog(cerrar, DialogProperties(usePlatformDefaultWidth = false)) {
@@ -142,11 +145,15 @@ fun Comparar(grupo: List<Medio>, terminar: (perdedoras: Set<Long>, ganadora: Lon
                     FotoConZoom(esta, zoom, Modifier.fillMaxSize())
                     Row(
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                            .background(Color.Black.copy(alpha = 0.55f)).padding(horizontal = 12.dp),
+                            .background(Color.Black.copy(alpha = 0.65f)).padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "${peso(esta.peso)} · ${"%.1f".format(esta.pixeles / 1e6)} MP",
+                            peso(esta.peso) + when {
+                                esta.pixeles > otra.pixeles * 11 / 10 -> "\nMás detalle"
+                                esta.pixeles * 11 / 10 < otra.pixeles -> "\nMenos detalle"
+                                else -> ""
+                            },
                             Modifier.weight(1f), color = Color.White,
                         )
                         Button(onClick = { seguir(esta, otra) }) { Text("Me quedo con esta") }
@@ -168,6 +175,21 @@ private val coloresMapa = listOf(
     Color(0xFF3A82B5), Color(0xFF8C7A2E), Color(0xFF4F8A45), Color(0xFFB04A68),
 )
 
+/** Android nombra sus carpetas en inglés; el archivo no cambia, solo cómo se muestra. */
+private fun nombreCarpeta(n: String) = when (n) {
+    "DCIM" -> "Cámara y fotos"
+    "Camera" -> "Cámara"
+    "Download" -> "Descargas"
+    "Pictures" -> "Imágenes"
+    "Movies" -> "Películas"
+    "Music" -> "Música"
+    "Documents" -> "Documentos"
+    "Recordings" -> "Grabaciones"
+    "Screenshots" -> "Capturas"
+    "Android" -> "Datos de apps"
+    else -> n
+}
+
 @Composable
 fun Mapa(volver: () -> Unit) {
     val c = LocalContext.current
@@ -185,7 +207,7 @@ fun Mapa(volver: () -> Unit) {
 
     val actual = camino.lastOrNull()
     Marco(
-        actual?.nombre ?: "Mapa de espacio",
+        actual?.let { nombreCarpeta(it.nombre) } ?: "Mapa de espacio",
         volver = { if (camino.size > 1) camino = camino.dropLast(1) else volver() },
     ) { relleno ->
         if (!acceso) {
@@ -218,6 +240,7 @@ fun Mapa(volver: () -> Unit) {
                                 .background(
                                     if (n.ruta.isEmpty()) Color(0xFF55605C) else coloresMapa[i % coloresMapa.size],
                                 )
+                                .semantics { contentDescription = "${nombreCarpeta(n.nombre)}, ${Formatter.formatShortFileSize(c, n.peso)}" }
                                 .clickable(enabled = n.ruta.isNotEmpty()) {
                                     if (n.esCarpeta) camino = camino + n
                                     else verArchivo(c, n.ruta, n.nombre)
@@ -226,7 +249,7 @@ fun Mapa(volver: () -> Unit) {
                         ) {
                             if (q.ancho.toDp() > 56.dp && q.alto.toDp() > 34.dp) LetraContenida(1.1f) {
                                 Text(
-                                    n.nombre, color = Color.White, fontWeight = FontWeight.SemiBold,
+                                    nombreCarpeta(n.nombre), color = Color.White, fontWeight = FontWeight.SemiBold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
                                 if (q.alto.toDp() > 64.dp && q.ancho.toDp() > 84.dp) {
@@ -329,7 +352,7 @@ fun SinUsar(volver: () -> Unit) {
                                 c, Intent(Intent.ACTION_DELETE, Uri.fromParts("package", a.paquete, null)),
                                 "Desinstálala desde Ajustes",
                             )
-                        }) { Text("Desinstalar", color = MaterialTheme.colorScheme.error) }
+                        }, colors = textoRojo()) { Text("Desinstalar") }
                     }
                 }
             }
@@ -383,7 +406,7 @@ fun Comprimir(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
                 Foto(actual, 384, Modifier.size(200.dp).clip(RoundedCornerShape(24.dp)), ContentScale.Crop)
                 Spacer(Modifier.height(20.dp))
                 Text("Video ${k.numero} de ${k.cuantos}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Apagado("${(k.avance * 100).toInt()} % · deja la app abierta")
+                Apagado("${(k.avance * 100).toInt()} % · puedes usar otras apps mientras tanto")
                 Spacer(Modifier.height(14.dp))
                 LinearProgressIndicator(progress = { k.avance }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(14.dp))
@@ -396,7 +419,7 @@ fun Comprimir(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
                         "Crea una copia más liviana y conserva la fecha. El original no se toca hasta que tú lo " +
                             "mandes a la papelera. Baja algo la calidad y la copia puede perder la ubicación.",
                     )
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Calidad.entries.forEach { q -> FilterChip(calidad == q, { calidad = q }, { Text(q.texto) }) }
                     }
                     if (lista.isEmpty()) Text("No hay videos que valga la pena comprimir")
@@ -443,10 +466,10 @@ private fun Resultados(
             if (pendientes.isNotEmpty()) {
                 Apagado("Revisa las copias en tu galería antes de quitar los originales. El espacio se libera al vaciar la papelera.")
                 Spacer(Modifier.height(10.dp))
-                Button(
-                    onClick = { ejecutar(Pantalla.Comprimir, Accion.Papelera) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Originales a la papelera (${pendientes.size})") }
+                BotonBorrar(
+                    if (pendientes.size == 1) "Quitar el original" else "Quitar los ${pendientes.size} originales",
+                    { ejecutar(Pantalla.Comprimir, Accion.Papelera) }, Modifier.fillMaxWidth(), !modelo.preparando,
+                )
             }
             TextButton(onClick = {
                 modelo.compresor.limpiarResultados()
@@ -457,6 +480,10 @@ private fun Resultados(
             Column(Modifier.fillMaxWidth().cristal(RoundedCornerShape(16.dp)).padding(14.dp)) {
                 Text(r.original.nombre, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Apagado(r.error ?: "${peso(r.original.peso)} → ${peso(r.nuevoPeso)}")
+                if (r.hdr) Apagado(
+                    "El original es HDR: tiene más brillo y color que la copia, así que lo conservo. " +
+                        "Si quieres quitarlo, hazlo desde Videos.",
+                )
             }
         }
     }

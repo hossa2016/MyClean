@@ -1,5 +1,10 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import android.content.Intent
 import android.text.format.DateUtils
 import android.text.format.Formatter
@@ -14,7 +19,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -156,7 +160,7 @@ fun Aplicacion(
     when (val p = modelo.pantalla) {
         Pantalla.Inicio -> Inicio(modelo, parcial, pedirAcceso, posicion)
         Pantalla.Duplicadas -> Grupos(
-            modelo, p, "Copias exactas", modelo.duplicadas,
+            modelo, p, "Copias", modelo.duplicadas,
             "Son el mismo archivo repetido. Ya está marcado lo que sobra; la de la estrella se queda.",
             ejecutar,
         ) { ampliada = it }
@@ -171,7 +175,7 @@ fun Aplicacion(
         ) { ampliada = it }
         Pantalla.Capturas -> {
             val lista = remember(modelo.medios) { modelo.medios.filter { it.esCaptura } }
-            Cuadricula(modelo, p, "Capturas de pantalla", lista, "", ejecutar) {
+            Cuadricula(modelo, p, "Capturas", lista, "", ejecutar) {
                 ampliada = it
             }
         }
@@ -247,10 +251,15 @@ fun Marco(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 BotonIcono(Iconos.volver, "Volver", volver)
-                Text(
-                    titulo, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
-                )
+                // Con más letra que esto el título se corta contra los botones.
+                Box(Modifier.weight(1f)) {
+                    LetraContenida(1.3f) {
+                        Text(
+                            titulo, Modifier.semantics { heading() }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
                 acciones()
             }
         },
@@ -273,37 +282,23 @@ private fun BarraBorrar(modelo: Modelo, p: Pantalla, lista: List<Medio>, ejecuta
     val ids = modelo.marcadasEn(p)
     val elegidas = lista.filter { it.id in ids }
     if (elegidas.isEmpty()) return
-    val cuanto = "${elegidas.size} · ${peso(elegidas.total())}"
-    Surface(color = Color.Transparent) {
-        Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (p == Pantalla.Papelera) {
-                OutlinedButton(onClick = { ejecutar(p, Accion.Restaurar) }) { Text("Restaurar") }
-            }
-            Button(
-                onClick = { ejecutar(p, if (p == Pantalla.Papelera) Accion.Borrar else Accion.Papelera) },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
-                ),
-            ) {
-                Text(
-                    if (p == Pantalla.Papelera) "Borrar $cuanto" else "A la papelera $cuanto",
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+    BarraElegidas(elegidos(elegidas.size, elegidas.total())) {
+        if (p == Pantalla.Papelera) {
+            OutlinedButton(onClick = { ejecutar(p, Accion.Restaurar) }, enabled = !modelo.preparando) { Text("Restaurar") }
+            BotonBorrar("Borrar", { ejecutar(p, Accion.Borrar) }, Modifier.weight(1f), !modelo.preparando)
+        } else {
+            BotonBorrar("A la papelera", { ejecutar(p, Accion.Papelera) }, Modifier.weight(1f), !modelo.preparando)
         }
     }
 }
 
 @Composable
+fun elegidos(cuantos: Int, bytes: Long) = (if (cuantos == 1) "1 elegido" else "$cuantos elegidos") + " · ${peso(bytes)}"
+
+@Composable
 fun Ordenar(actual: Criterio, opciones: List<Criterio>, elegir: (Criterio) -> Unit) {
     var abierto by remember { mutableStateOf(false) }
-    Box(Modifier.padding(horizontal = 4.dp)) {
+    Box(Modifier.padding(horizontal = 16.dp)) {
         TextButton(onClick = { abierto = true }) {
             Text(actual.texto)
             Icon(Icons.Filled.ArrowDropDown, contentDescription = "Cambiar orden")
@@ -392,6 +387,7 @@ private fun Cuadricula(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Grupos(
     modelo: Modelo,
@@ -409,8 +405,8 @@ private fun Grupos(
     comparando?.let { g ->
         Comparar(
             g,
-            terminar = { perdedoras, ganadora ->
-                modelo.marcarPerdedoras(perdedoras, ganadora)
+            terminar = { perdedoras ->
+                modelo.marcarPerdedoras(g, perdedoras)
                 comparando = null
             },
             cerrar = { comparando = null },
@@ -459,13 +455,13 @@ private fun Grupos(
                                 ) { modelo.alternar(p, m) }
                             }
                         }
-                        if (p == Pantalla.Parecidas) Row(
-                            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                        if (p == Pantalla.Parecidas) FlowRow(
+                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             TextButton(onClick = { comparando = g }) { Text("Comparar") }
                             TextButton(onClick = { modelo.marcarMenosLaMejor(g) }) { Text("Dejar la mejor") }
-                            TextButton(onClick = { modelo.noSonParecidas(g) }) { Text("No son parecidas") }
+                            TextButton(onClick = { modelo.noSonParecidas(g) }) { Text("Son distintas") }
                         }
                     }
                 }
@@ -495,6 +491,7 @@ fun Celda(
                 onClickLabel = if (marcada) "Desmarcar" else "Marcar para borrar",
                 onLongClickLabel = "Ver grande",
             )
+            .semantics { selected = marcada }
             .then(if (marcada) Modifier.border(3.dp, rojo, forma) else Modifier),
     ) {
         Foto(m, 256, Modifier.fillMaxSize(), ContentScale.Crop)
@@ -631,7 +628,7 @@ private fun Deslizar(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
                         colors = ButtonDefaults.outlinedButtonColors(
                             contentColor = MaterialTheme.colorScheme.error,
                         ),
-                    ) { Text("← Borrar") }
+                    ) { Text("← Quitar") }
                     Button(
                         onClick = { modelo.decidir(actual, false) },
                         modifier = Modifier.weight(1f),
@@ -680,7 +677,7 @@ private fun Tarjeta(m: Medio, ancho: Float, activa: Boolean, decidir: (Boolean) 
         if (abs(x) > ancho * 0.08f) {
             val borra = x < 0
             Text(
-                if (borra) "Borrar" else "Conservar",
+                if (borra) "Quitar" else "Conservar",
                 Modifier.align(if (borra) Alignment.TopEnd else Alignment.TopStart).padding(18.dp)
                     .background(
                         if (borra) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
