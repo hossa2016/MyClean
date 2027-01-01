@@ -466,7 +466,7 @@ frescos()
             tocar("Eliminar")
             exigir("y lo elimina", EstiloMio.guardados(c).isEmpty())
             herramienta("Fondo")
-            val lista = d.findObject(By.text("Grises")).visibleBounds
+            val lista = run { frescos(); d.wait(Until.findObject(By.text("Grises")), 5000).visibleBounds }
             d.swipe(w * 9 / 10, lista.centerY(), w / 6, lista.centerY(), 25)
             tocar("Quitar")
             Thread.sleep(1500)
