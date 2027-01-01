@@ -290,6 +290,7 @@ private fun LazyListScope.crear(modelo: Modelo) {
             Fila(Iconos.qr, Tonos.fotos, "Escáner", "Códigos QR de menús y documentos", ir(Pantalla.Escaner))
             Fila(Iconos.documento, Tonos.videos, "Fotos a PDF", "Recibos y documentos en un archivo", ir(Pantalla.Pdf))
             Fila(Iconos.rejilla, Tonos.apps, "Collage", "Une de 2 a 6 fotos", ir(Pantalla.Collage))
+            Fila(Iconos.video, Tonos.videos, "Fotos a video", "Tus fotos con movimiento y música", ir(Pantalla.FotosVideo))
             Fila(Iconos.tijeras, Tonos.fotos, "Recortar video", "Quita partes o saca una foto", ir(Pantalla.Cortar), ultima = true)
         }
     }

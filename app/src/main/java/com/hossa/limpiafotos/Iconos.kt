@@ -18,6 +18,9 @@ object Iconos {
 
     val cerrar = linea("cerrar", "M6,6L18,18M18,6L6,18")
     val volver = linea("volver", "M14.5,5L7.5,12L14.5,19")
+    val adelante = linea("adelante", "M9.5,5L16.5,12L9.5,19")
+    val pausa = linea("pausa", "M9,6V18M15,6V18")
+    val musica = linea("musica", "M9,17.5V5.5L19,3.5V15.5M6.5,15A2.5,2.5 0 1 0 6.5,20A2.5,2.5 0 1 0 6.5,15ZM16.5,13A2.5,2.5 0 1 0 16.5,18A2.5,2.5 0 1 0 16.5,13Z")
     val deshacer = linea("deshacer", "M9,14L4,9L9,4M4,9H14A5.5,5.5 0 0 1 14,20H11")
     val rehacer = linea("rehacer", "M15,14L20,9L15,4M20,9H10A5.5,5.5 0 0 0 10,20H13")
     val comparar = linea(

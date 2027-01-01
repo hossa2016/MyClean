@@ -30,6 +30,13 @@ for f in $(adb shell "ls /sdcard/DCIM/Camera/ | grep editada" | tr -d "\r"); do 
 adb pull "/sdcard/Download/Iris/." salida/
 adb pull "/sdcard/Pictures/Iris/." salida/
 adb pull /sdcard/DCIM/Camera/viaje_recortado.mp4 salida/
+# Los videos hechos con fotos, revisados con una herramienta que no es de Android.
+adb pull "/sdcard/Movies/Iris/." salida/
+adb shell "ls -la /sdcard/Movies/Iris/" > salida/videos_fotos.txt
+for f in salida/Video*.mp4 salida/V_*.mp4; do
+  echo "== $f"; ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,nb_frames,duration:stream_side_data=rotation:format=duration,size -of compact "$f"
+  ffmpeg -hide_banner -i "$f" -vn -af volumedetect -f null - 2>&1 | grep -E "mean_volume|max_volume"
+done >> salida/videos_fotos.txt 2>&1
 adb pull /sdcard/DCIM/Camera/viaje_foto.jpg salida/
 adb shell run-as $PK ls -l files/privada > salida/cofre.txt
 adb shell run-as $PK cat files/huellas.txt > salida/huellas.txt

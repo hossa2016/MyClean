@@ -4,6 +4,7 @@ import android.media.MediaFormat
 import android.content.ContentUris
 import android.app.Application
 import android.content.ContentValues
+import android.graphics.Bitmap
 import android.media.MediaCodecList
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -32,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -154,6 +156,105 @@ class Compresor private constructor(private val app: Application) {
         ServicioVideo.empezar(app)
     }
 
+    // ---------- Fotos a video ----------
+
+    var creando by mutableStateOf(false)
+        private set
+
+    /** El último video hecho con fotos, hasta que la pantalla lo muestre. */
+    var creado by mutableStateOf<Uri?>(null)
+    var avisoCreado by mutableStateOf<String?>(null)
+
+    /** Cuántas fotos llegó a tener abiertas a la vez el último video. */
+    var fotosAbiertas = 0
+        private set
+
+    /** [musica] es una copia dentro de la app; suena desde [desdeMs]. */
+    fun crearVideo(m: Montaje, fotos: List<Uri>, titulo: String, musica: File?, desdeMs: Long) {
+        if (tarea?.isActive == true) {
+            avisoCreado = "Espera a que termine el otro video"
+            return
+        }
+        creando = true
+        creado = null
+        avisoCreado = null
+        avance = 0f
+        tarea = alcance.launch {
+            val salida = temporal()
+            val base = File(app.cacheDir, "base_video.png")
+            var uri: Uri? = null
+            var listo = false
+            try {
+                withContext(Dispatchers.IO) {
+                    salida.delete()
+                    check(StatFs(app.cacheDir.path).availableBytes > BITS_FOTOS / 8 * (m.totalUs / 1_000_000) * 2 + 200_000_000) {
+                        "No hay espacio libre suficiente"
+                    }
+                    // La imagen vacía sobre la que se dibuja todo.
+                    val b = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLACK) }
+                    base.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                }
+                val dibujo = DibujarFotos(app, m, fotos, titulo)
+                transformar(
+                    componer(m, dibujo, base, musica, desdeMs), salida, MimeTypes.VIDEO_H264, BITS_FOTOS,
+                    { dibujo.fallo ?: if (musica != null) "No pude crear el video. Prueba con otra canción" else "No pude crear el video" },
+                ) { dibujo.avance }
+                fotosAbiertas = dibujo.abiertas
+                withContext(Dispatchers.IO) {
+                    revisar(salida, m, musica != null)
+                    val hoy = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm"))
+                    uri = guardar(salida, "Video $hoy", "Movies/Iris/", System.currentTimeMillis()) { ensureActive() }
+                }
+                creado = uri
+                listo = true
+            } catch (e: CancellationException) {
+                avisoCreado = "Cancelado. No quedó ningún archivo"
+                throw e
+            } catch (e: Exception) {
+                avisoCreado = e.message ?: "No pude crear el video"
+            } catch (e: OutOfMemoryError) {
+                avisoCreado = "No alcanzó la memoria. Cierra otras apps e intenta de nuevo"
+            } finally {
+                // Cancelado justo al terminar de copiar: tampoco se deja.
+                if (!listo) uri?.let { resolver.delete(it, null, null) }
+                creando = false
+                salida.delete()
+                base.delete()
+            }
+        }
+        ServicioVideo.empezar(app)
+    }
+
+    private fun componer(m: Montaje, dibujo: DibujarFotos, base: File, musica: File?, desdeMs: Long): Composition {
+        val imagen = EditedMediaItem.Builder(
+            MediaItem.Builder().setUri(Uri.fromFile(base)).setMimeType(MimeTypes.IMAGE_PNG).setImageDurationMs(m.totalUs / 1000).build(),
+        ).setDurationUs(m.totalUs).setFrameRate(30).setEffects(Effects(emptyList(), listOf(dibujo))).build()
+        val pistas = mutableListOf(EditedMediaItemSequence(imagen))
+        if (musica != null) {
+            val tramo = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(desdeMs).build()
+            val sonido = EditedMediaItem.Builder(MediaItem.Builder().setUri(Uri.fromFile(musica)).setClippingConfiguration(tramo).build())
+                // Algunas canciones traen la carátula como si fuera un video.
+                .setRemoveVideo(true).setEffects(Effects(listOf(BajarVolumen(m.totalUs)), emptyList())).build()
+            // En bucle se repite si hace falta, y siempre termina con las fotos.
+            pistas += EditedMediaItemSequence(listOf(sonido), true)
+        }
+        return Composition.Builder(pistas).build()
+    }
+
+    private fun revisar(salida: File, m: Montaje, conMusica: Boolean) {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(salida.path)
+            fun hay(k: Int) = r.extractMetadata(k) == "yes"
+            check(hay(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO)) { "El video quedó sin imagen" }
+            check(!conMusica || hay(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)) { "El video quedó sin sonido. Prueba con otra canción" }
+            val dura = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
+            check(abs(dura - m.totalUs / 1000) <= 500) { "El video quedó incompleto" }
+        } finally {
+            r.release()
+        }
+    }
+
     fun cancelar() {
         tarea?.cancel()
     }
@@ -236,18 +337,26 @@ class Compresor private constructor(private val app: Application) {
         val composicion = Composition.Builder(EditedMediaItemSequence(item))
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
+        transformar(composicion, salida, if (hevc) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264, bits, { "Este video no se pudo convertir" }) { t ->
+            val p = ProgressHolder()
+            if (t.getProgress(p) == Transformer.PROGRESS_STATE_AVAILABLE) p.progress / 100f else null
+        }
+    }
+
+    private suspend fun transformar(
+        composicion: Composition, salida: File, tipo: String, bits: Int, fallo: () -> String, mirar: (Transformer) -> Float?,
+    ) = withContext(Dispatchers.Main) {
         var transformador: Transformer? = null
         val vigia = launch {
-            val p = ProgressHolder()
             while (true) {
                 delay(250)
-                if (transformador?.getProgress(p) == Transformer.PROGRESS_STATE_AVAILABLE) avance = p.progress / 100f
+                transformador?.let(mirar)?.let { avance = it }
             }
         }
         try {
             suspendCancellableCoroutine { espera ->
                 val t = Transformer.Builder(app)
-                    .setVideoMimeType(if (hevc) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264)
+                    .setVideoMimeType(tipo)
                     .setEncoderFactory(
                         DefaultEncoderFactory.Builder(app)
                             .setRequestedVideoEncoderSettings(
@@ -267,7 +376,7 @@ class Compresor private constructor(private val app: Application) {
                         ) {
                             if (espera.isActive) {
                                 espera.resumeWithException(
-                                    IllegalStateException("Este video no se pudo convertir", exportException),
+                                    IllegalStateException(fallo(), exportException),
                                 )
                             }
                         }
@@ -283,20 +392,34 @@ class Compresor private constructor(private val app: Application) {
         }
     }
 
-    private fun guardar(m: Medio, archivo: File, marca: String): Uri {
+    private fun guardar(m: Medio, archivo: File, marca: String): Uri = guardar(
+        archivo, "${m.nombre.substringBeforeLast('.')}_$marca",
+        m.carpeta.takeIf { p -> listOf("DCIM/", "Movies/", "Pictures/").any { p.startsWith(it) } } ?: "Movies/Iris/", m.momento,
+    )
+
+    private fun guardar(archivo: File, nombre: String, carpeta: String, momento: Long, seguir: () -> Unit = {}): Uri {
         val base = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val carpeta = m.carpeta.takeIf { p -> listOf("DCIM/", "Movies/", "Pictures/").any { p.startsWith(it) } }
         val valores = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, "${m.nombre.substringBeforeLast('.')}_$marca.mp4")
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "$nombre.mp4")
             put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, carpeta ?: "Movies/Iris/")
-            put(MediaStore.MediaColumns.DATE_TAKEN, m.momento)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, carpeta)
+            put(MediaStore.MediaColumns.DATE_TAKEN, momento)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri = checkNotNull(resolver.insert(base, valores)) { "No pude guardar el resultado" }
         try {
             checkNotNull(resolver.openOutputStream(uri)) { "No pude guardar el resultado" }
-                .use { s -> archivo.inputStream().use { it.copyTo(s, 1 shl 18) } }
+                .use { s ->
+                    archivo.inputStream().use { e ->
+                        val b = ByteArray(1 shl 18)
+                        while (true) {
+                            seguir()
+                            val n = e.read(b)
+                            if (n < 0) break
+                            s.write(b, 0, n)
+                        }
+                    }
+                }
             val listo = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
             check(resolver.update(uri, listo, null, null) == 1) { "No pude guardar el resultado" }
         } catch (e: Exception) {
@@ -307,6 +430,8 @@ class Compresor private constructor(private val app: Application) {
     }
 
     companion object {
+        private const val BITS_FOTOS = 8_000_000
+
         @Volatile private var unico: Compresor? = null
 
         /** Uno solo para toda la app: así un video sigue aunque se cierre la pantalla. */

@@ -1,0 +1,541 @@
+package com.hossa.limpiafotos
+
+import android.content.Context
+import android.media.MediaMetadataRetriever
+import android.media.MediaPlayer
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** Una canción ya copiada dentro de la app: así sigue disponible aunque se cierre la pantalla. */
+class Cancion(val archivo: File, val nombre: String, val duraMs: Long)
+
+/** Lo que se ha escogido para el video. Vive fuera de la pantalla de armar, para no perderlo al ir a cambiar las fotos. */
+private class Receta {
+    var formato by mutableStateOf(FormatoVideo.Vertical)
+    var segundos by mutableFloatStateOf(3f)
+    var comoCancion by mutableStateOf(false)
+    var acercar by mutableStateOf(true)
+    var fundir by mutableStateOf(true)
+    var titulo by mutableStateOf("")
+    var cancion by mutableStateOf<Cancion?>(null)
+    var desde by mutableLongStateOf(0L)
+}
+
+private const val MINIMO_CANCION = 1000L
+
+private suspend fun traerCancion(c: Context, uri: Uri, dir: File): Cancion = withContext(Dispatchers.IO) {
+    val r = c.contentResolver
+    val nombre = try {
+        r.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+    } catch (e: Exception) {
+        null
+    } ?: "Audio"
+    dir.mkdirs()
+    val f = File(dir, UUID.randomUUID().toString())
+    try {
+        checkNotNull(r.openInputStream(uri)).use { e ->
+            f.outputStream().use { s ->
+                val b = ByteArray(1 shl 18)
+                while (true) {
+                    ensureActive()
+                    val n = e.read(b)
+                    if (n < 0) break
+                    s.write(b, 0, n)
+                }
+            }
+        }
+        val m = MediaMetadataRetriever()
+        val dura = try {
+            m.setDataSource(f.path)
+            check(m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes")
+            m.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } finally {
+            m.release()
+        }
+        check(dura >= MINIMO_CANCION)
+        Cancion(f, nombre.substringBeforeLast('.'), dura)
+    } catch (e: Exception) {
+        f.delete()
+        throw e
+    }
+}
+
+@Composable
+fun FotosAVideo(modelo: Modelo) {
+    val k = modelo.compresor
+    var elegidas by remember { mutableStateOf<List<Medio>>(emptyList()) }
+    var eligiendo by remember { mutableStateOf(true) }
+    val receta = remember { Receta() }
+    val c = LocalContext.current
+    val dir = remember { File(c.cacheDir, "musica") }
+    // Si el video se sigue creando, la canción hace falta: se borra la próxima vez que abra la app.
+    DisposableEffect(Unit) { onDispose { if (!k.creando) dir.deleteRecursively() } }
+    AvisarSiSale("el video que estás armando", elegidas.isNotEmpty() && k.creado == null && !k.creando)
+    LaunchedEffect(k.avisoCreado) {
+        k.avisoCreado?.let { modelo.mensaje = it }
+        k.avisoCreado = null
+    }
+    LaunchedEffect(k.creado) { if (k.creado != null) modelo.recargar() }
+    when {
+        // Se volvió a entrar mientras se crea, o ya terminó: lo primero es mostrar eso.
+        elegidas.isEmpty() && k.creando -> Marco("Fotos a video", modelo::atras) { relleno ->
+            Column(Modifier.fillMaxSize().padding(relleno).padding(24.dp), Arrangement.Center) { Creando(k) }
+        }
+        eligiendo -> {
+            val fotos = remember(modelo.medios) { modelo.medios.filter { !it.esVideo } }
+            ElegirVarias(
+                "Fotos a video", "Tócalas en el orden del video. De 2 a 50.", fotos, 2, 50, "Seguir", elegidas,
+                { if (elegidas.size >= 2) eligiendo = false else modelo.atras() },
+            ) {
+                elegidas = it
+                eligiendo = false
+            }
+            // El botón de atrás del teléfono hace lo mismo que la flecha.
+            BackHandler(elegidas.size >= 2) { eligiendo = false }
+        }
+        else -> ArmarVideo(modelo, receta, dir, elegidas, { elegidas = it }) { eligiendo = true }
+    }
+    k.creado?.let { VideoListo(modelo, it) { k.creado = null } }
+}
+
+@Composable
+private fun VideoListo(modelo: Modelo, uri: Uri, cerrar: () -> Unit) {
+    var compartiendo by remember { mutableStateOf(false) }
+    if (compartiendo) {
+        Compartir(listOf(recienCreado(uri, "Video.mp4", true)), { modelo.mensaje = it }) { compartiendo = false }
+        return
+    }
+    Guardado(
+        "Video guardado", "Está en tu galería, en Movies/Iris. Las fotos originales no cambiaron.",
+        { compartiendo = true }, cerrar,
+    ) {
+        cerrar()
+        modelo.atras()
+    }
+}
+
+@Composable
+private fun Creando(k: Compresor) {
+    LinearProgressIndicator(progress = { k.avance }, modifier = Modifier.fillMaxWidth())
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Apagado("Creando ${(k.avance * 100).toInt()} % · puedes usar otras apps", Modifier.weight(1f))
+        TextButton(onClick = { k.cancelar() }) { Text("Cancelar") }
+    }
+}
+
+@Composable
+private fun Parte(titulo: String, contenido: @Composable ColumnScope.() -> Unit) = Column(
+    Modifier.fillMaxWidth().cristal(RoundedCornerShape(26.dp)).padding(16.dp), Arrangement.spacedBy(10.dp),
+) {
+    Text(titulo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    contenido()
+}
+
+@Composable
+private fun Opcion(titulo: String, texto: String, si: Boolean, cambiar: (Boolean) -> Unit) = Row(
+    Modifier.fillMaxWidth().toggleable(si, role = Role.Switch, onValueChange = cambiar).padding(vertical = 4.dp),
+    Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f)) {
+        Text(titulo, fontWeight = FontWeight.SemiBold)
+        Apagado(texto)
+    }
+    Switch(si, null)
+}
+
+@Composable
+private fun ArmarVideo(
+    modelo: Modelo, receta: Receta, dir: File, fotos: List<Medio>, ordenar: (List<Medio>) -> Unit, cambiarFotos: () -> Unit,
+) {
+    val c = LocalContext.current
+    val k = modelo.compresor
+    val alcance = rememberCoroutineScope()
+    var formato by receta::formato
+    var segundos by receta::segundos
+    var comoCancion by receta::comoCancion
+    var acercar by receta::acercar
+    var fundir by receta::fundir
+    var titulo by receta::titulo
+    var cancion by receta::cancion
+    var desde by receta::desde
+    var trayendo by remember { mutableStateOf(false) }
+    var cual by remember { mutableIntStateOf(0) }
+    var ahora by remember { mutableLongStateOf(0L) }
+    var andando by remember { mutableStateOf(false) }
+    var sonido by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    val tramo = cancion?.let { it.duraMs - desde } ?: 0L
+    val reparte = comoCancion && cancion != null
+    val porFoto = if (reparte) Montaje.repartir(tramo * 1000, fotos.size) else (segundos * 1_000_000).toLong()
+    val m = Montaje(fotos.size, porFoto, formato, acercar, fundir)
+    val momento = ahora.coerceIn(0, m.totalUs - 1)
+
+    BackHandler { if (k.creando) k.cancelar() else cambiarFotos() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { andando = false }
+    // Cualquier cambio en los tiempos o en la canción detiene la vista previa.
+    LaunchedEffect(m, desde, cancion, k.creando) { andando = false }
+
+    val elegirAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        trayendo = true
+        alcance.launch {
+            try {
+                val nueva = traerCancion(c, uri, dir)
+                cancion?.archivo?.delete()
+                cancion = nueva
+                desde = 0
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                modelo.mensaje = "No pude usar ese audio. Prueba con otro"
+            } finally {
+                trayendo = false
+            }
+        }
+    }
+    DisposableEffect(cancion) {
+        val p = cancion?.let { x ->
+            try {
+                MediaPlayer().apply {
+                    setDataSource(x.archivo.path)
+                    prepare()
+                }
+            } catch (e: Exception) {
+                modelo.mensaje = "Esta canción no se puede oír aquí"
+                null
+            }
+        }
+        sonido = p
+        onDispose {
+            sonido = null
+            p?.release()
+        }
+    }
+
+    // ---- Vista previa: solo las fotos que se ven ahora y la que sigue ----
+    val laminas = remember { mutableStateMapOf<Pair<Uri, FormatoVideo>, Lamina>() }
+    val q = m.en(momento)
+    val actual = (momento / m.porFotoUs).toInt()
+    val hacenFalta = listOf(q.a, q.b, actual, actual + 1).filter { it in fotos.indices }.distinct().map { fotos[it].uri to formato }
+    LaunchedEffect(hacenFalta) {
+        laminas.keys.toList().filter { it !in hacenFalta }.forEach { laminas.remove(it) }
+        for (x in hacenFalta) if (x !in laminas) {
+            try {
+                laminas[x] = withContext(Dispatchers.IO) { Lamina.abrir(c, x.first, formato.ancho * 2 / 3, formato.alto * 2 / 3) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                modelo.mensaje = "No pude abrir una de las fotos"
+            }
+        }
+    }
+    LaunchedEffect(andando) {
+        val p = sonido
+        if (!andando) {
+            try {
+                if (p?.isPlaying == true) p.pause()
+            } catch (e: IllegalStateException) {
+                // Ya se soltó.
+            }
+            return@LaunchedEffect
+        }
+        val inicio = if (momento >= m.totalUs - 50_000) 0L else momento
+        val dura = cancion?.duraMs ?: 0L
+        fun sonar(ms: Long) = try {
+            p?.seekTo(Montaje.enCancion(ms, desde, dura), MediaPlayer.SEEK_CLOSEST)
+            p?.start()
+        } catch (e: IllegalStateException) {
+            // Sin sonido la vista sigue sirviendo.
+        }
+        if (p != null) sonar(inicio / 1000)
+        var vuelta = if (tramo > 0) inicio / 1000 / tramo else 0
+        var cero = 0L
+        while (andando) {
+            val t = withFrameNanos { n ->
+                if (cero == 0L) cero = n
+                inicio + (n - cero) / 1000
+            }
+            if (t >= m.totalUs) {
+                ahora = 0
+                andando = false
+                break
+            }
+            ahora = t
+            if (p != null) try {
+                val v = Montaje.volumen(t, m.totalUs)
+                p.setVolume(v, v)
+                val esta = t / 1000 / tramo
+                if (esta != vuelta) {
+                    vuelta = esta
+                    sonar(t / 1000)
+                }
+            } catch (e: IllegalStateException) {
+                // Igual: la vista sigue.
+            }
+        }
+    }
+
+    fun mover(a: Int, b: Int) {
+        if (b !in fotos.indices) return
+        ordenar(fotos.toMutableList().also { it.add(b, it.removeAt(a)) })
+        cual = b
+    }
+
+    Marco(
+        "Fotos a video", { if (!k.creando) cambiarFotos() },
+        abajo = {
+            Column(Modifier.fillMaxWidth().veloAbajo().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp)) {
+                if (k.creando) Creando(k)
+                else Button(
+                    onClick = {
+                        andando = false
+                        k.crearVideo(m, fotos.map { it.uri }, titulo.trim(), cancion?.archivo, desde)
+                    },
+                    modifier = Modifier.fillMaxWidth(), enabled = fotos.size >= 2 && !trayendo,
+                ) { Text("Crear video · ${Montaje.reloj(m.totalUs / 1000)}") }
+            }
+        },
+    ) { relleno ->
+        BoxWithConstraints(Modifier.fillMaxSize().padding(relleno.soloArriba()).imePadding()) {
+            val altoVista = maxHeight * .40f
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().height(altoVista).padding(horizontal = 16.dp), Alignment.Center) {
+                    val p = formato.ancho / formato.alto.toFloat()
+                    BoxWithConstraints(contentAlignment = Alignment.Center) {
+                        Canvas(
+                            Modifier.aspectRatio(p, maxWidth / maxHeight > p).clip(RoundedCornerShape(18.dp))
+                                .clickable(enabled = !k.creando) { andando = !andando }
+                                .semantics { contentDescription = "Vista previa del video" },
+                        ) {
+                            drawIntoCanvas {
+                                it.nativeCanvas.save()
+                                it.nativeCanvas.clipRect(0f, 0f, size.width, size.height)
+                                pintarCuadro(
+                                    it.nativeCanvas, size.width, size.height, q, laminas[fotos[q.a].uri to formato],
+                                    if (q.b >= 0) laminas[fotos[q.b].uri to formato] else null, titulo.trim(),
+                                )
+                                it.nativeCanvas.restore()
+                            }
+                        }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+                ) {
+                    BotonIcono(
+                        if (andando) Iconos.pausa else Iconos.reproducir, if (andando) "Pausar" else "Ver con sonido",
+                        { andando = !andando }, enabled = !k.creando,
+                    )
+                    Slider(
+                        momento / m.totalUs.toFloat(),
+                        {
+                            andando = false
+                            ahora = (it * m.totalUs).toLong()
+                        },
+                        Modifier.weight(1f), descripcion = "Momento del video",
+                    )
+                    LetraContenida { Text("${Montaje.reloj(momento / 1000)} / ${Montaje.reloj(m.totalUs / 1000)}", maxLines = 1) }
+                }
+                // Mientras se crea no se cambia nada: el video sale como estaba al tocar el botón.
+                if (!k.creando) Column(
+                    Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
+                    Arrangement.spacedBy(12.dp),
+                ) {
+                    Orden(fotos, cual.coerceIn(0, fotos.lastIndex), {
+                        cual = it
+                        andando = false
+                        // Justo después del paso, para verla sola.
+                        ahora = it * m.porFotoUs + m.porFotoUs / 2
+                    }, ::mover, { i ->
+                        ordenar(fotos.filterIndexed { j, _ -> j != i })
+                        cual = max(0, i - 1)
+                    }, cambiarFotos)
+                    Parte("Música") {
+                        val x = cancion
+                        when {
+                            trayendo -> Row(Modifier, Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.size(26.dp))
+                                Text("Trayendo el audio…")
+                            }
+                            x == null -> OutlinedButton(onClick = { elegirAudio.launch(arrayOf("audio/*", "application/ogg")) }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Iconos.musica, null, Modifier.size(22.dp))
+                                Text("Elegir canción o audio")
+                            }
+                            else -> {
+                                Text("${x.nombre} · ${Montaje.reloj(x.duraMs)}", maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (x.duraMs > 2 * MINIMO_CANCION) {
+                                    Apagado("Empieza en ${Montaje.reloj(desde)}")
+                                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                                        val tope = x.duraMs - MINIMO_CANCION
+                                        TextButton(onClick = { desde = max(0L, desde - 1000) }) { Text("−1 s", maxLines = 1) }
+                                        Slider(
+                                            desde.toFloat(), { desde = it.toLong().coerceIn(0, tope) }, Modifier.weight(1f),
+                                            valueRange = 0f..tope.toFloat(), descripcion = "Desde dónde empieza la canción",
+                                        )
+                                        TextButton(onClick = { desde = (desde + 1000).coerceAtMost(tope) }) { Text("+1 s", maxLines = 1) }
+                                    }
+                                }
+                                if (tramo * 1000 < m.totalUs - 50_000) Apagado("Es más corta que el video: se repite hasta el final.")
+                                Row(Modifier, Arrangement.spacedBy(8.dp)) {
+                                    TextButton(onClick = { elegirAudio.launch(arrayOf("audio/*", "application/ogg")) }) { Text("Cambiar") }
+                                    TextButton(onClick = {
+                                        cancion = null
+                                        desde = 0
+                                        x.archivo.delete()
+                                    }, colors = textoRojo()) { Text("Sin música") }
+                                }
+                            }
+                        }
+                    }
+                    Parte("Ritmo") {
+                        if (cancion != null) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                            FilterChip(!reparte, { comoCancion = false }, { Text("Segundos por foto") })
+                            FilterChip(reparte, { comoCancion = true }, { Text("Como la canción") })
+                        }
+                        val s = porFoto / 1_000_000f
+                        Text("${texto(s)} por foto")
+                        if (!reparte) Slider(
+                            segundos, { segundos = (it * 2).roundToInt() / 2f }, valueRange = 1f..10f, descripcion = "Segundos por foto",
+                        ) else if (tramo * 1000 / fotos.size < Montaje.MINIMO_US) Apagado(
+                            "La canción es muy corta para ${fotos.size} fotos: cada una dura 1 segundo y la canción se repite.",
+                        ) else if (tramo * 1000 > Montaje.MAXIMO_TOTAL_US) Apagado("El video llega hasta 15 minutos.")
+                    }
+                    Parte("Formato") {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                            FormatoVideo.entries.forEach { f -> FilterChip(formato == f, { formato = f }, { Text(f.texto) }) }
+                        }
+                    }
+                    Parte("Movimiento") {
+                        Opcion("Acercamiento lento", "La foto crece sin cortarse", acercar) { acercar = it }
+                        Opcion("Paso suave", "Una foto se funde con la otra", fundir) { fundir = it }
+                    }
+                    Parte("Título") {
+                        OutlinedTextField(
+                            titulo, { titulo = it.take(80) }, Modifier.fillMaxWidth(),
+                            placeholder = { Text("Opcional, sobre la primera foto") }, maxLines = 2,
+                        )
+                    }
+                    Spacer(Modifier.height(relleno.calculateBottomPadding() + 16.dp))
+                }
+            }
+        }
+    }
+}
+
+private fun texto(s: Float): String {
+    val t = "%.1f".format(java.util.Locale.US, s).removeSuffix(".0").replace('.', ',')
+    return if (t == "1") "1 segundo" else "$t segundos"
+}
+
+/** Las fotos en fila; la elegida se puede mover o quitar. */
+@Composable
+private fun Orden(
+    fotos: List<Medio>, cual: Int, elegir: (Int) -> Unit, mover: (Int, Int) -> Unit, quitar: (Int) -> Unit, agregar: () -> Unit,
+) = Parte("Fotos (${fotos.size})") {
+    val fila = rememberLazyListState()
+    LaunchedEffect(cual) { fila.animateScrollToItem(max(0, cual - 1)) }
+    LazyRow(state = fila, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        itemsIndexed(fotos, key = { _, x -> x.id }) { i, x ->
+            val forma = RoundedCornerShape(14.dp)
+            Box(
+                Modifier.size(76.dp).clip(forma).background(MaterialTheme.colorScheme.surfaceVariant)
+                    .selectable(i == cual, role = Role.Tab) { elegir(i) }
+                    .then(if (i == cual) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, forma) else Modifier),
+            ) {
+                Foto(x, 256, Modifier.fillMaxSize(), ContentScale.Crop)
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(5.dp).size(24.dp).background(Color.Black.copy(alpha = .6f), CircleShape),
+                    Alignment.Center,
+                ) {
+                    LetraContenida(1f) { Text("${i + 1}", color = Color.White, style = MaterialTheme.typography.labelMedium) }
+                }
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+        BotonIcono(Iconos.volver, "Mover antes la foto ${cual + 1}", { mover(cual, cual - 1) }, enabled = cual > 0)
+        BotonIcono(Iconos.adelante, "Mover después la foto ${cual + 1}", { mover(cual, cual + 1) }, enabled = cual < fotos.lastIndex)
+        BotonIcono(Iconos.basura, "Quitar del video la foto ${cual + 1}", { quitar(cual) }, enabled = fotos.size > 2)
+        Box(Modifier.weight(1f), Alignment.CenterEnd) {
+            TextButton(onClick = agregar) { LetraContenida { Text("Cambiar fotos", maxLines = 1) } }
+        }
+    }
+}

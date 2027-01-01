@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 
 enum class Pantalla {
     Inicio, Duplicadas, Parecidas, Borrosas, Capturas, Videos, Deslizar, Comprimir,
-    Papelera, Editar, Collage, Pdf, Cortar, Privada, Guiada, Escaner, Recuerdos, Archivos, WhatsApp, Mapa, SinUsar, Bateria, Recibido, Repetidos,
+    Papelera, Editar, Collage, Pdf, FotosVideo, Cortar, Privada, Guiada, Escaner, Recuerdos, Archivos, WhatsApp, Mapa, SinUsar, Bateria, Recibido, Repetidos,
 }
 
 /** Las tres partes del inicio. */

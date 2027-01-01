@@ -169,7 +169,7 @@ fun Aplicacion(
     val vista = LocalView.current
     val comparando by remember { derivedStateOf { modelo.avance != null } }
     val analizando = comparando || modelo.compresor.actual != null ||
-        modelo.compresor.cortando || modelo.trabajoCofre != null
+        modelo.compresor.cortando || modelo.compresor.creando || modelo.trabajoCofre != null
     DisposableEffect(analizando) {
         vista.keepScreenOn = analizando
         onDispose { vista.keepScreenOn = false }
@@ -334,6 +334,7 @@ private fun Contenido(
         Pantalla.Deslizar -> Deslizar(modelo, ejecutar)
         Pantalla.Collage -> Collage(modelo)
         Pantalla.Pdf -> FotosAPdf(modelo)
+        Pantalla.FotosVideo -> FotosAVideo(modelo)
         Pantalla.Cortar -> ElegirVideo(modelo.medios, modelo::atras) { modelo.cortandoVideo = it }
         Pantalla.Privada -> Privada(modelo, esconder)
         Pantalla.Editar -> ElegirParaEditar(modelo.medios, modelo::atras) { modelo.editando = it }

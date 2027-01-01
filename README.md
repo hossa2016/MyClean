@@ -9,7 +9,8 @@ App personal para liberar espacio en un teléfono Android (11 o superior).
 - Retrato: piel, ojeras, luz en la cara, ojos, dientes y labios, sin cambiar las facciones.
 - Fondo: desenfocar, blanco y negro, color, otra foto o transparente (PNG), con pincel para corregir el contorno.
 - Efectos, color por color, 23 filtros y estilos propios para repetir en otras fotos.
-- Crear: collage, fotos a PDF, recortar videos y sacar una foto de un video.
+- Crear: collage, fotos a PDF, fotos a video, recortar videos y sacar una foto de un video.
+- Fotos a video: de 2 a 50 fotos en MP4 de 1080p (vertical, cuadrado u horizontal), con movimiento, paso suave, título y una canción del teléfono. Se guarda en Movies/Iris.
 - Carpeta privada: fotos cifradas que se abren con huella. Al desinstalar la app se pierden, salvo que hagas la copia con contraseña y la guardes fuera del teléfono.
 - Limpieza guiada, widget y accesos directos.
 - Escáner: códigos QR, mostrando a qué sitio llevan antes de abrirlos, y documentos a PDF.

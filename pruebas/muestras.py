@@ -29,6 +29,7 @@ open('m/Download/instalador.apk','wb').write(os.urandom(30_000_000))
 factura=os.urandom(400_000)
 for n in ('factura.pdf','factura (1).pdf','factura (2).pdf'): open('m/Download/'+n,'wb').write(factura)
 os.makedirs(W+'WhatsApp Documents/Sent',exist_ok=True); open(W+'WhatsApp Documents/Sent/enviado.pdf','wb').write(os.urandom(300_000))
+ff('-f','lavfi','-i','sine=330:d=9','-af','volume=8','-c:a','libmp3lame','-b:a','128k','-metadata','title=Cancion','m/Download/cancion.mp3')
 open('m/Download/viejo.zip','wb').write(os.urandom(12_000_000))
 
 # ubicación y fechas de otros años

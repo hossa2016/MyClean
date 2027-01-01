@@ -55,7 +55,10 @@ class MainActivity : ComponentActivity() {
             // Restos de un escaneo o un video que Android cortó a la mitad.
             kotlin.concurrent.thread { SinUbicacion.limpiarViejas(applicationContext) }
             java.io.File(cacheDir, "paginas").deleteRecursively()
-            if (!modelo.compresor.trabajando) java.io.File(cacheDir, "comprimiendo.mp4").delete()
+            if (!modelo.compresor.trabajando) {
+                java.io.File(cacheDir, "comprimiendo.mp4").delete()
+                java.io.File(cacheDir, "musica").deleteRecursively()
+            }
         }
         setContent {
             Tema {

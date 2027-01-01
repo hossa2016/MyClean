@@ -63,7 +63,7 @@ class ServicioVideo : Service() {
         val abrir = PendingIntent.getActivity(this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CANAL)
             .setSmallIcon(R.drawable.ic_aviso)
-            .setContentTitle(if (k.cortando) "Recortando video" else "Comprimiendo video ${k.numero} de ${k.cuantos}")
+            .setContentTitle(if (k.creando) "Creando video con tus fotos" else if (k.cortando) "Recortando video" else "Comprimiendo video ${k.numero} de ${k.cuantos}")
             .setProgress(100, (k.avance * 100).toInt(), k.avance == 0f)
             .setOngoing(true).setSilent(true).setContentIntent(abrir).build()
     }

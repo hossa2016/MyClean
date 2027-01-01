@@ -270,6 +270,8 @@ frescos()
             foto("83_pdf_listo")
             tocar("Listo")
         }
+        paso("fotos a video: motor") { motorVideo() }
+        paso("fotos a video: pantalla") { pantallaVideo() }
         paso("cortar") {
             ir(Pantalla.Cortar)
             for (intento in 1..5) try {
@@ -728,6 +730,261 @@ frescos()
             foto("60_inicio_final")
         }
         File(dir, "fallos.txt").writeText(fallos.joinToString("\n").ifEmpty { "ninguno" })
+    }
+
+    // ---------- Fotos a video ----------
+
+    private fun archivo(n: String, b: Bitmap, orientacion: Int? = null): android.net.Uri {
+        val f = File(c.cacheDir, n)
+        f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+        if (orientacion != null) android.media.ExifInterface(f.path).apply {
+            setAttribute(android.media.ExifInterface.TAG_ORIENTATION, orientacion.toString())
+            saveAttributes()
+        }
+        return android.net.Uri.fromFile(f)
+    }
+
+    private fun lienzo(w: Int, h: Int, pintar: (Canvas, Paint) -> Unit) =
+        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { pintar(Canvas(it), Paint()) }
+
+    /** Un tono de [ms], con los primeros [callado] en silencio. */
+    private fun tono(n: String, ms: Int, callado: Int): File {
+        val cuantas = 44100 * ms / 1000
+        val b = java.nio.ByteBuffer.allocate(44 + cuantas * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        b.put("RIFF".toByteArray()).putInt(36 + cuantas * 2).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
+            .putInt(44100).putInt(88200).putShort(2).putShort(16).put("data".toByteArray()).putInt(cuantas * 2)
+        for (i in 0 until cuantas) {
+            b.putShort(if (i < 44100 * callado / 1000) 0 else (Math.sin(i * 2 * Math.PI * 440 / 44100) * 16000).toInt().toShort())
+        }
+        return File(c.cacheDir, n).apply { writeBytes(b.array()) }
+    }
+
+    private fun crear(m: Montaje, fotos: List<android.net.Uri>, musica: File?, desde: Long, titulo: String = ""): android.net.Uri? {
+        val k = Compresor.de(c.applicationContext as android.app.Application)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { k.crearVideo(m, fotos, titulo, musica, desde) }
+        val t0 = System.nanoTime()
+        while (k.trabajando && System.nanoTime() - t0 < 240e9) Thread.sleep(200)
+        anotar("  video de ${m.totalUs / 1000} ms hecho en ${(System.nanoTime() - t0) / 1_000_000} ms; aviso: ${k.avisoCreado}; fotos abiertas a la vez: ${k.fotosAbiertas}")
+        return k.creado.also { InstrumentationRegistry.getInstrumentation().runOnMainSync { k.creado = null; k.avisoCreado = null } }
+    }
+
+    /** Volumen de cada décima de segundo del sonido, ya decodificado. */
+    private fun volumenes(uri: android.net.Uri): List<Double> {
+        val x = android.media.MediaExtractor().apply { setDataSource(c, uri, null) }
+        val pista = (0 until x.trackCount).firstOrNull { x.getTrackFormat(it).getString("mime")!!.startsWith("audio/") } ?: return emptyList()
+        x.selectTrack(pista)
+        val f = x.getTrackFormat(pista)
+        val porDecima = f.getInteger("sample-rate") / 10 * f.getInteger("channel-count")
+        val d = android.media.MediaCodec.createDecoderByType(f.getString("mime")!!).apply { configure(f, null, null, 0); start() }
+        val info = android.media.MediaCodec.BufferInfo()
+        val r = mutableListOf<Double>()
+        var suma = 0.0
+        var n = 0
+        var fin = false
+        while (true) {
+            if (!fin) d.dequeueInputBuffer(10_000).let { i ->
+                if (i >= 0) {
+                    val leido = x.readSampleData(d.getInputBuffer(i)!!, 0)
+                    fin = leido < 0
+                    d.queueInputBuffer(i, 0, maxOf(0, leido), maxOf(0L, x.sampleTime), if (fin) 4 else 0)
+                    x.advance()
+                }
+            }
+            val o = d.dequeueOutputBuffer(info, 10_000)
+            if (o >= 0) {
+                val s = d.getOutputBuffer(o)!!.order(java.nio.ByteOrder.nativeOrder()).asShortBuffer()
+                while (s.hasRemaining()) {
+                    val v = s.get() / 32768.0
+                    suma += v * v
+                    if (++n == porDecima) {
+                        r += Math.sqrt(suma / n)
+                        suma = 0.0
+                        n = 0
+                    }
+                }
+                d.releaseOutputBuffer(o, false)
+                if (info.flags and 4 != 0) break
+            }
+        }
+        d.release()
+        x.release()
+        return r
+    }
+
+    private fun motorVideo() {
+        val vertical = archivo("p1.jpg", lienzo(900, 1600) { l, p ->
+            l.drawColor(Color.RED)
+            l.drawRect(0f, 800f, 900f, 1600f, p.apply { color = Color.BLUE })
+        })
+        val horizontal = archivo("p2.jpg", lienzo(1600, 900) { l, p ->
+            l.drawColor(Color.rgb(0, 200, 0))
+            l.drawRect(0f, 0f, 80f, 900f, p.apply { color = Color.YELLOW })
+            l.drawRect(1520f, 0f, 1600f, 900f, p.apply { color = Color.MAGENTA })
+        })
+        // Guardada acostada con la marca de «gírame», como hacen las cámaras: se ve parada, con lo blanco arriba.
+        val girada = archivo("p3.jpg", lienzo(1600, 900) { l, p ->
+            l.drawColor(Color.BLACK)
+            l.drawRect(0f, 0f, 800f, 900f, p.apply { color = Color.WHITE })
+        }, 6)
+        val cuadrada = archivo("p4.jpg", lienzo(700, 700) { l, _ -> l.drawColor(Color.GRAY) })
+        val fotos = listOf(vertical, horizontal, girada, cuadrada)
+        val antes = fotos.map { File(it.path!!).readBytes().contentHashCode() }
+        val m = Montaje(4, 1_500_000, FormatoVideo.Vertical, acercar = false)
+        // Canción de 1,7 s que empieza en el 0,2: más corta que el video de 6 s.
+        val uri = crear(m, fotos, tono("tono.wav", 1700, 200), 200)
+        exigir("crea el video", uri != null)
+        if (uri == null) return
+        d.executeShellCommand("cp /sdcard/Movies/Iris/. ${dir.path}/ -r")
+        val r = android.media.MediaMetadataRetriever().apply { setDataSource(c, uri) }
+        fun dato(k: Int) = r.extractMetadata(k)
+        val dura = dato(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+        exigir("dura 6 s (dio $dura ms)", kotlin.math.abs(dura - 6000) <= 120)
+        exigir("trae imagen y sonido", dato(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes" && dato(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes")
+        fun cuadro(ms: Long) = r.getFrameAtTime(ms * 1000, android.media.MediaMetadataRetriever.OPTION_CLOSEST)!!
+        fun es(b: Bitmap, x: Int, y: Int, rr: Int, g: Int, a: Int, margen: Int = 45): Boolean {
+            val p = b.getPixel(x, y)
+            return (kotlin.math.abs(Color.red(p) - rr) <= margen && kotlin.math.abs(Color.green(p) - g) <= margen && kotlin.math.abs(Color.blue(p) - a) <= margen)
+                .also { if (!it) anotar("  en $x,$y hay ${Color.red(p)},${Color.green(p)},${Color.blue(p)}; esperaba $rr,$g,$a") }
+        }
+        val c1 = cuadro(300)
+        exigir("mide 1080x1920 (dio ${c1.width}x${c1.height})", c1.width == 1080 && c1.height == 1920)
+        exigir("la vertical llena el cuadro, al derecho", es(c1, 540, 150, 255, 0, 0) && es(c1, 540, 1770, 0, 0, 255))
+        val c2 = cuadro(2250)
+        exigir("la horizontal sale entera", es(c2, 20, 960, 255, 255, 0) && es(c2, 1060, 960, 255, 0, 255) && es(c2, 540, 960, 0, 200, 0))
+        exigir("con la misma foto borrosa detrás", es(c2, 540, 200, 0, 124, 0, 60) && es(c2, 540, 1700, 0, 124, 0, 60))
+        val c3 = cuadro(3750)
+        exigir("respeta el giro de la cámara", es(c3, 540, 150, 255, 255, 255) && es(c3, 540, 1770, 0, 0, 0))
+        val mitad = cuadro(1500)
+        exigir("el paso es un fundido, no un corte", es(mitad, 540, 150, 128, 62, 0, 50))
+        r.release()
+        val v = volumenes(uri)
+        anotar("  volumen por décima: ${v.joinToString(" ") { "%.2f".format(it) }}")
+        exigir("el sonido dura lo del video (${v.size} décimas)", v.size in 58..62)
+        // Si volviera al principio de la canción se oirían los 0,2 s callados.
+        exigir("la canción corta se repite sin huecos y desde donde se eligió", v.size > 40 && v.subList(1, 39).all { it > .2 })
+        exigir("baja al final", v.size > 56 && v[50] in .1.. .24 && v[57] < .07 && v[45] > v[55])
+        exigir("no abre más de dos fotos a la vez", Compresor.de(c.applicationContext as android.app.Application).fotosAbiertas <= 2)
+        exigir("las originales no cambiaron", antes == fotos.map { File(it.path!!).readBytes().contentHashCode() })
+
+        // Repartir con la canción, en los otros dos formatos.
+        val cancion = tono("larga.wav", 7300, 0)
+        for (f in listOf(FormatoVideo.Cuadrado, FormatoVideo.Horizontal)) {
+            val otro = crear(Montaje(3, Montaje.repartir((7300 - 1000) * 1000L, 3), f), fotos.take(3), cancion, 1000, "Paseo a Guatapé")
+            val rr = android.media.MediaMetadataRetriever()
+            val ok = otro != null && try {
+                rr.setDataSource(c, otro)
+                val b = rr.getFrameAtTime(200_000, android.media.MediaMetadataRetriever.OPTION_CLOSEST)!!
+                File(dir, "V_titulo_${f.name}.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
+                val ms = rr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toLong()
+                anotar("  ${f.name}: $ms ms, ${b.width}x${b.height}")
+                kotlin.math.abs(ms - 6300) <= 120 && b.width == f.ancho && b.height == f.alto
+            } finally {
+                rr.release()
+            }
+            exigir("${f.texto}: dura lo que queda de la canción", ok)
+        }
+
+        // Sin música, y una foto que ya no existe.
+        val mudo = crear(Montaje(2, 1_000_000, FormatoVideo.Cuadrado), fotos.take(2), null, 0)
+        exigir("sin música también sale", mudo != null && volumenes(mudo).isEmpty())
+        fun hechos() = d.executeShellCommand("ls -A /sdcard/Movies/Iris/").lines().filter { it.isNotBlank() }.sorted()
+        val habia = hechos()
+        val k = Compresor.de(c.applicationContext as android.app.Application)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            k.crearVideo(Montaje(2, 1_000_000), listOf(vertical, android.net.Uri.fromFile(File("/no/existe.jpg"))), "", null, 0)
+        }
+        val t0 = System.nanoTime()
+        while (k.trabajando && System.nanoTime() - t0 < 60e9) Thread.sleep(100)
+        exigir("si falta una foto lo dice (${k.avisoCreado})", k.avisoCreado?.startsWith("No pude abrir la foto 2") == true)
+        exigir("y no deja nada a medias", hechos() == habia && !File(c.cacheDir, "comprimiendo.mp4").exists())
+
+        // Cancelar a la mitad.
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            k.crearVideo(Montaje(12, 2_000_000), List(12) { fotos[it % 4] }, "", tono("tono2.wav", 3000, 0), 0)
+        }
+        while (k.trabajando && k.avance < .3f) Thread.sleep(50)
+        val donde = k.avance
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { k.cancelar() }
+        val t1 = System.nanoTime()
+        while (k.creando && System.nanoTime() - t1 < 20e9) Thread.sleep(50)
+        exigir("cancela a la mitad (iba en ${(donde * 100).toInt()} %)", !k.creando && !k.trabajando && k.creado == null && donde in .3f.. .9f)
+        exigir("lo avisa (${k.avisoCreado})", k.avisoCreado == "Cancelado. No quedó ningún archivo")
+        exigir("y tampoco deja restos", hechos() == habia && !File(c.cacheDir, "comprimiendo.mp4").exists() && !File(c.cacheDir, "base_video.png").exists())
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { k.avisoCreado = null }
+    }
+
+    private fun pantallaVideo() {
+        ir(Pantalla.FotosVideo)
+        elegirFotos(4)
+        foto("V1_elegir")
+        tocar("Seguir")
+        Thread.sleep(3000)
+        foto("V2_armar")
+        boton("Mover después la foto 1")
+        boton("Quitar del video la foto 2")
+        exigir("se pueden quitar fotos después", d.wait(Until.hasObject(By.text("Fotos (3)")), 4000))
+        tocar("Elegir canción")
+        val abierta = d.wait(Until.findObject(By.textContains("cancion")), 12000)
+        foto("V3_selector")
+        if (abierta == null) {
+            // El selector puede abrir en otra carpeta: se busca por nombre.
+            d.findObject(By.descContains("Search"))?.click()
+            Thread.sleep(1500)
+            d.executeShellCommand("input text cancion")
+            d.executeShellCommand("input keyevent 66")
+        }
+        d.wait(Until.findObject(By.textContains("cancion")), 8000)?.click()
+        exigir("trae la canción", d.wait(Until.hasObject(By.textStartsWith("cancion · 0:09")), 15000))
+        tocar("Como la canción")
+        Thread.sleep(800)
+        foto("V4_cancion")
+        exigir("el botón dice cuánto dura", d.hasObject(By.textStartsWith("Crear video · 0:09")))
+        // Ir a cambiar las fotos y volver no pierde lo escogido.
+        d.pressBack()
+        Thread.sleep(1200)
+        tocar("Seguir")
+        exigir("conserva la canción al cambiar fotos", d.wait(Until.hasObject(By.textStartsWith("Crear video · 0:09")), 6000))
+        val w = d.displayWidth
+        val h = d.displayHeight
+        repeat(3) { d.swipe(w / 2, h * 80 / 100, w / 2, h * 58 / 100, 15) }
+        foto("V5_opciones")
+        repeat(2) { d.swipe(w / 2, h * 80 / 100, w / 2, h * 58 / 100, 15) }
+        d.wait(Until.findObject(By.clazz("android.widget.EditText")), 4000).text = "Paseo a Guatapé"
+        Thread.sleep(800)
+        foto("V6_titulo")
+        d.findObject(By.desc("Ver con sonido"))?.click() ?: run { d.pressBack(); Thread.sleep(700); boton("Ver con sonido") }
+        Thread.sleep(3200)
+        val suena = (c.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager).isMusicActive
+        d.takeScreenshot(File(dir, "V7_vista.png"), 0.5f, 90)
+        exigir("la vista previa suena", suena)
+        boton("Pausar")
+        frescos()
+        tocar("Crear video")
+        Thread.sleep(1500)
+        foto("V8_creando")
+        d.pressHome()
+        Thread.sleep(2500)
+        val k = Compresor.de(c.applicationContext as android.app.Application)
+        val fuera = k.avance
+        val servicio = d.executeShellCommand("dumpsys activity services ${c.packageName}").contains("ServicioVideo")
+        Thread.sleep(3000)
+        exigir("sigue fuera de la app (de ${(fuera * 100).toInt()} a ${(k.avance * 100).toInt()} %, servicio $servicio)", !k.trabajando || (servicio && k.avance > fuera))
+        c.startActivity(c.packageManager.getLaunchIntentForPackage(c.packageName)!!)
+        exigir("lo muestra al volver", d.wait(Until.hasObject(By.text("Video guardado")), 180000))
+        foto("V9_listo")
+        tocar("Compartir")
+        Thread.sleep(3500)
+        foto("V10_compartir")
+        d.pressBack()
+        Thread.sleep(1500)
+        if (d.wait(Until.hasObject(By.text("Video guardado")), 4000)) tocar("Listo")
+        val lista = d.executeShellCommand("ls /sdcard/Movies/Iris/").lines().filter { it.startsWith("Video") }
+        anotar("  en Movies/Iris: $lista")
+        exigir("quedó en Movies/Iris", lista.isNotEmpty())
+        enModelo {
+            SinGuardar.que = null
+            it.pantalla = Pantalla.Inicio
+        }
     }
 
     /** Corre la barra de herramientas hasta que aparezca la que se busca. */
