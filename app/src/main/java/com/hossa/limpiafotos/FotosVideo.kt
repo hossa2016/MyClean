@@ -419,7 +419,7 @@ private fun ArmarVideo(
                     Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
                     Arrangement.spacedBy(12.dp),
                 ) {
-                    Orden(fotos, cual.coerceIn(0, fotos.lastIndex), {
+                    OrdenFotos(fotos, cual.coerceIn(0, fotos.lastIndex), {
                         cual = it
                         andando = false
                         // Justo después del paso, para verla sola.
@@ -507,7 +507,7 @@ private fun texto(s: Float): String {
 
 /** Las fotos en fila; la elegida se puede mover o quitar. */
 @Composable
-private fun Orden(
+private fun OrdenFotos(
     fotos: List<Medio>, cual: Int, elegir: (Int) -> Unit, mover: (Int, Int) -> Unit, quitar: (Int) -> Unit, agregar: () -> Unit,
 ) = Parte("Fotos (${fotos.size})") {
     val fila = rememberLazyListState()

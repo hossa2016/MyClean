@@ -105,7 +105,7 @@ fun pintarTitulo(c: Canvas, w: Float, h: Float, texto: String, fuerza: Float) {
 }
 
 /** Un cuadro del video en un lienzo común: así se ve la vista previa. */
-fun pintarCuadro(c: Canvas, w: Float, h: Float, q: Cuadro, a: Lamina?, b: Lamina?, titulo: String) {
+fun pintarCuadro(c: Canvas, w: Float, h: Float, q: Instante, a: Lamina?, b: Lamina?, titulo: String) {
     val pincel = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     fun una(l: Lamina, escala: Float) {
         c.drawBitmap(l.fondo, null, RectF(0f, 0f, w, h), pincel)

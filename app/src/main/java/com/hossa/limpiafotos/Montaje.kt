@@ -11,7 +11,7 @@ enum class FormatoVideo(val texto: String, val ancho: Int, val alto: Int) {
  * Lo que se ve en un instante: la foto [a] y, durante un paso, la [b] encima con fuerza [mezcla].
  * [b] vale -1 si no hay paso. Las escalas son respecto a la foto completa dentro del cuadro: nunca pasan de 1.
  */
-data class Cuadro(val a: Int, val b: Int, val mezcla: Float, val escalaA: Float, val escalaB: Float, val titulo: Float)
+data class Instante(val a: Int, val b: Int, val mezcla: Float, val escalaA: Float, val escalaB: Float, val titulo: Float)
 
 /**
  * La cuenta de tiempos de un video de fotos. La usan igual la vista previa y el archivo final.
@@ -24,7 +24,7 @@ data class Montaje(
     val totalUs get() = cuantas * porFotoUs
     private val pasoUs get() = if (fundir) min(800_000L, porFotoUs / 2) else 0L
 
-    fun en(us: Long): Cuadro {
+    fun en(us: Long): Instante {
         val t = us.coerceIn(0, max(0L, totalUs - 1))
         val i = (t / porFotoUs).toInt()
         val dentro = t - i * porFotoUs
@@ -40,7 +40,7 @@ data class Montaje(
             b = i
             mezcla = suave((dentro + medio) / pasoUs.toFloat())
         }
-        return Cuadro(a, b, mezcla, escala(a, t), if (b < 0) 1f else escala(b, t), titulo(t))
+        return Instante(a, b, mezcla, escala(a, t), if (b < 0) 1f else escala(b, t), titulo(t))
     }
 
     /** La foto crece hasta verse completa. Así hay movimiento sin recortarle nunca un borde. */
