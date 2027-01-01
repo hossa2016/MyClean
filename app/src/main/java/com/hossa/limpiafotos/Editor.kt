@@ -1031,12 +1031,12 @@ private fun ColumnScope.PanelMejorar(h: Historia, t: Taller, alMejorar: () -> Un
 private fun PanelFiltros(h: Historia, t: Taller) {
     val e = h.actual
     val c = LocalContext.current
-    var estilos by remember { mutableStateOf(Estilo.guardados(c)) }
-    fun guardarEstilos(l: List<Estilo>) {
+    var estilos by remember { mutableStateOf(EstiloMio.guardados(c)) }
+    fun guardarEstilos(l: List<EstiloMio>) {
         estilos = l
-        Estilo.guardar(c, l)
+        EstiloMio.guardar(c, l)
     }
-    val miniaturas by produceState<Map<Estilo, ImageBitmap>>(emptyMap(), estilos, e.auto, e.giros, e.espejo) {
+    val miniaturas by produceState<Map<EstiloMio, ImageBitmap>>(emptyMap(), estilos, e.auto, e.giros, e.espejo) {
         value = withContext(Dispatchers.Default) {
             val chico = Taller(Taller.achicar(t.original, 240))
             estilos.associateWith { s ->
@@ -1097,7 +1097,7 @@ private fun PanelFiltros(h: Historia, t: Taller) {
         Text("Eliminar «${puesto.nombre}»")
     } else if (conAspecto) TextButton(onClick = {
         val n = (estilos.mapNotNull { it.nombre.removePrefix("Mío ").toIntOrNull() }.maxOrNull() ?: 0) + 1
-        guardarEstilos(listOf(Estilo.de("Mío $n", h.actual)) + estilos)
+        guardarEstilos(listOf(EstiloMio.de("Mío $n", h.actual)) + estilos)
     }) { Text("Guardar como estilo mío") }
     if (e.filtro != Filtro.Original) Deslizador("Fuerza", e.fuerzaFiltro, 0f..1f, { h.fijar() }) {
         h.actual = h.actual.copy(fuerzaFiltro = it)

@@ -109,10 +109,10 @@ class EditorNuevoTest {
             filtro = Filtro.Noche, fuerzaFiltro = .6f, ajustes = Ajustes(luz = .2f, bordes = .5f),
             colores = Colores(tono = List(8) { it / 10f }), efectos = Efectos(grano = .3f, franja = true, cx = .2f),
         )
-        val s = Estilo.de("Mío 1", e)
-        assertEquals(s, Estilo.leer(s.texto()))
-        assertTrue(Estilo.leer(s.texto())!!.esIgual(e))
-        for (malo in listOf("", "a|b", "Mío|NoExiste|1", "Mío|Vivo|1,2,x", s.texto().replace("0.6", "NaN"))) assertNull(Estilo.leer(malo))
+        val s = EstiloMio.de("Mío 1", e)
+        assertEquals(s, EstiloMio.leer(s.texto()))
+        assertTrue(EstiloMio.leer(s.texto())!!.esIgual(e))
+        for (malo in listOf("", "a|b", "Mío|NoExiste|1", "Mío|Vivo|1,2,x", s.texto().replace("0.6", "NaN"))) assertNull(EstiloMio.leer(malo))
     }
 
     @Test
