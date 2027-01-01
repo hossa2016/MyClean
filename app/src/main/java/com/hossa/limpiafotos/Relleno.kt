@@ -35,6 +35,8 @@ object Relleno {
         lateinit var fondo: Array<FloatArray>
         /** Qué tan áspero es cada punto; en el hueco, lo que se esperaría. */
         lateinit var aspero: FloatArray
+        /** Qué tan distinto es cada color de los que rodean el hueco. */
+        lateinit var extrano: FloatArray
     }
 
     private fun mitad(n: Nivel): Nivel {
@@ -84,7 +86,7 @@ object Relleno {
                 FloatArray(w * h) { ((px[it] shr 8) and 255).toFloat() }, FloatArray(w * h) { (px[it] and 255).toFloat() }, hueco,
             ),
         )
-        while (min(niveles.last().w, niveles.last().h) >= 36 && grosor(niveles.last()) > 3) {
+        while (min(niveles.last().w, niveles.last().h) >= 60 && grosor(niveles.last()) > 3) {
             val n = mitad(niveles.last())
             if (fuentes(n).size < 40) break
             niveles += n
@@ -97,11 +99,16 @@ object Relleno {
             val n = niveles[k]
             n.fondo = arrayOf(n.r, n.g, n.b).map { difundir(it, n.hueco, n.w, n.h) }.toTypedArray()
             n.aspero = aspereza(n)
+            n.extrano = extraneza(n)
             val valida = BooleanArray(n.w * n.h)
             val lista = fuentes(n)
             lista.forEach { valida[it] = true }
             if (k == niveles.lastIndex) {
-                pelar(n)
+                for (p in n.hueco.indices) if (n.hueco[p]) {
+                    n.r[p] = n.fondo[0][p]
+                    n.g[p] = n.fondo[1][p]
+                    n.b[p] = n.fondo[2][p]
+                }
                 ox = IntArray(n.w * n.h)
                 oy = IntArray(n.w * n.h)
                 for (p in ox.indices) {
@@ -117,11 +124,10 @@ object Relleno {
                     val q = min(y / 2, a.h - 1) * a.w + min(x / 2, a.w - 1)
                     var sx = ox[q] * 2 + x % 2
                     var sy = oy[q] * 2 + y % 2
-                    if (sx !in 0 until n.w || sy !in 0 until n.h || !valida[sy * n.w + sx]) {
-                        val s = lista[azar.nextInt(lista.size)]
-                        sx = s % n.w
-                        sy = s / n.w
-                    }
+                    // Si ahí no cabe un trozo entero, sirve el lugar más cercano; uno cualquiera mancharía el resultado.
+                    val s = cercana(n, valida, sx, sy) ?: lista[azar.nextInt(lista.size)]
+                    sx = s % n.w
+                    sy = s / n.w
                     nx[y * n.w + x] = sx
                     ny[y * n.w + x] = sy
                 }
@@ -143,6 +149,15 @@ object Relleno {
             }
         }
         return Pair(ShortArray(w * h) { (ox[it] - it % w).toShort() }, ShortArray(w * h) { (oy[it] - it / w).toShort() })
+    }
+
+    private fun cercana(n: Nivel, valida: BooleanArray, x: Int, y: Int): Int? {
+        for (r in 0..8) for (j in -r..r) for (i in -r..r) {
+            if (max(abs(i), abs(j)) != r || x + i !in 0 until n.w || y + j !in 0 until n.h) continue
+            val q = (y + j) * n.w + x + i
+            if (valida[q]) return q
+        }
+        return null
     }
 
     /** Cuántas capas hay que pelar para llegar al centro del hueco. */
@@ -176,39 +191,6 @@ object Relleno {
             if (a == 0) r += y * n.w + x
         }
         return r.toIntArray()
-    }
-
-    /** Primer relleno, del borde hacia adentro. */
-    private fun pelar(n: Nivel) {
-        val falta = n.hueco.copyOf()
-        while (falta.any { it }) {
-            val listos = ArrayList<Int>()
-            for (y in 0 until n.h) for (x in 0 until n.w) {
-                val p = y * n.w + x
-                if (!falta[p]) continue
-                var k = 0
-                var sr = 0f
-                var sg = 0f
-                var sb = 0f
-                for (j in -1..1) for (i in -1..1) {
-                    if (x + i !in 0 until n.w || y + j !in 0 until n.h) continue
-                    val q = (y + j) * n.w + x + i
-                    if (falta[q]) continue
-                    sr += n.r[q]
-                    sg += n.g[q]
-                    sb += n.b[q]
-                    k++
-                }
-                if (k > 0) {
-                    n.r[p] = sr / k
-                    n.g[p] = sg / k
-                    n.b[p] = sb / k
-                    listos += p
-                }
-            }
-            if (listos.isEmpty()) return
-            listos.forEach { falta[it] = false }
-        }
     }
 
     /** Todo trozo que toca el hueco, en orden de lectura. */
@@ -259,7 +241,7 @@ object Relleno {
             val ly = (q / n.w - p / n.w) / lejos
             // Sin esto gana siempre lo liso o lo borroso, que se parece un poco a todo.
             val t = n.aspero[q] - n.aspero[p]
-            return 12f * max(0f, dr * dr + dg * dg + db * db - holgura) + 60f * t * t + 900f * (lx * lx + ly * ly)
+            return 4f * max(0f, dr * dr + dg * dg + db * db - holgura) + 30f * n.extrano[q] + 60f * t * t + 900f * (lx * lx + ly * ly)
         }
         for (p in zona) costo[p] = distancia(n, p % n.w, p / n.w, ox[p], oy[p], Float.MAX_VALUE) + ajeno(p, oy[p] * n.w + ox[p])
         repeat(pasadas) { k ->
@@ -289,6 +271,33 @@ object Relleno {
                 }
             }
         }
+    }
+
+    private fun extraneza(n: Nivel): FloatArray {
+        val borde = ArrayList<Int>()
+        for (y in 0 until n.h) for (x in 0 until n.w) {
+            val p = y * n.w + x
+            if (n.hueco[p]) continue
+            var cerca = false
+            for (j in max(-2, -y)..min(2, n.h - 1 - y)) for (i in max(-2, -x)..min(2, n.w - 1 - x)) {
+                if (n.hueco[p + j * n.w + i]) cerca = true
+            }
+            if (cerca) borde += p
+        }
+        if (borde.isEmpty()) return FloatArray(n.w * n.h)
+        val muestra = IntArray(min(borde.size, 96)) { borde[it * borde.size / min(borde.size, 96)] }
+        val sola = FloatArray(n.w * n.h) { q ->
+            var m = Float.MAX_VALUE
+            for (p in muestra) {
+                val r = n.r[p] - n.r[q]
+                val g = n.g[p] - n.g[q]
+                val b = n.b[p] - n.b[q]
+                m = min(m, r * r + g * g + b * b)
+            }
+            min(6000f, max(0f, m - 120f))
+        }
+        // Cuenta el trozo entero: si no, por la orilla se cuelan pedazos de otra cosa.
+        return promediar(sola, n.w, n.h, R)
     }
 
     private fun aspereza(n: Nivel): FloatArray {

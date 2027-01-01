@@ -436,7 +436,7 @@ frescos()
             d.wait(Until.hasObject(By.desc("Piel suave")), 30000)
             Thread.sleep(600)
             subir("Piel suave")
-            d.findObject(By.desc("Dientes")).click()
+            boton("Dientes")
             subir("Dientes")
             foto("E4_retrato")
             herramienta("Fondo")
@@ -450,12 +450,12 @@ frescos()
             foto("E6_contorno")
             tocar("Conservar")
             herramienta("Efectos")
-            d.findObject(By.desc("Enfoque")).click()
+            boton("Enfoque")
             subir("Enfoque")
             d.swipe(w / 2, h * 45 / 100, w * 45 / 100, h * 30 / 100, 30)
             foto("E7_enfoque")
             herramienta("Colores")
-            d.findObject(By.desc("Naranja")).click()
+            boton("Naranja")
             subir("Naranja")
             foto("E8_colores")
             herramienta("Filtros")
@@ -466,7 +466,7 @@ frescos()
             tocar("Eliminar")
             exigir("y lo elimina", EstiloMio.guardados(c).isEmpty())
             herramienta("Fondo")
-            val lista = d.findObject(By.text("Blanco y negro")).visibleBounds
+            val lista = d.findObject(By.text("Grises")).visibleBounds
             d.swipe(w * 9 / 10, lista.centerY(), w / 6, lista.centerY(), 25)
             tocar("Quitar")
             Thread.sleep(1500)
@@ -477,6 +477,11 @@ frescos()
             tocar("Listo")
             exigir("sin fondo queda en PNG", d.executeShellCommand("ls /sdcard/Pictures/Iris/").contains("retrato_prueba_editada.png"))
             d.executeShellCommand("cp /sdcard/Pictures/Iris/retrato_prueba_editada.png ${dir.path}/E12_archivo.png")
+        }
+        enModelo {
+            // Si algo falló a medias, lo que sigue no debe encontrarse con el editor abierto.
+            SinGuardar.que = null
+            it.editando = null
         }
         paso("parecidas") {
             ir(Pantalla.Parecidas)
@@ -741,6 +746,12 @@ frescos()
             Thread.sleep(700)
         }
         fallos += "no encontré la herramienta «$n»"
+    }
+
+    private fun boton(n: String) {
+        frescos()
+        d.wait(Until.findObject(By.desc(n)), 5000)?.click() ?: run { fallos += "no encontré el botón «$n»" }
+        Thread.sleep(500)
     }
 
     /** Lleva un control a tres cuartos. */

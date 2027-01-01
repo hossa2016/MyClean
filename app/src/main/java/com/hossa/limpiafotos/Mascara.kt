@@ -215,7 +215,7 @@ fun rellenar(p: FloatArray, w: Int, h: Int): FloatArray {
 // ---------- Fondo ----------
 
 enum class ModoFondo(val texto: String) {
-    Igual("Sin cambio"), Desenfocar("Desenfocar"), Gris("Blanco y negro"), Color("Color"), Foto("Otra foto"), Sin("Quitar"),
+    Igual("Sin cambio"), Desenfocar("Desenfocar"), Gris("Grises"), Color("Color"), Foto("Otra foto"), Sin("Quitar"),
 }
 
 /** El fondo ya calculado en chico; [franja] lo combina con la foto a cualquier tamaño. */
