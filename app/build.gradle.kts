@@ -13,8 +13,8 @@ android {
         minSdk = 30
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 14
-        versionName = "2.5.0"
+        versionCode = 15
+        versionName = "3.0.0"
     }
 
     signingConfigs {
@@ -33,6 +33,9 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
+            // Solo para teléfonos de 64 bits: los lectores de caras pesan por cada tipo de procesador.
+            // -Pemulador agrega el del Android virtual.
+            ndk { abiFilters += if (project.hasProperty("emulador")) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a") }
             isMinifyEnabled = true
             isShrinkResources = true
             signingConfig = signingConfigs.getByName("debug")
@@ -75,6 +78,10 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")
     implementation("androidx.camera:camera-view:1.4.1")
+
+    // Caras y persona/fondo. Los modelos vienen dentro del APK: funcionan sin internet.
+    implementation("com.google.mlkit:face-detection:16.1.7")
+    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
 
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

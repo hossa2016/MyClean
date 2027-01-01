@@ -8,6 +8,9 @@ import android.net.Uri
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -76,6 +79,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -128,16 +132,45 @@ import kotlin.math.roundToInt
 
 private enum class Pestana(val texto: String, val icono: ImageVector) {
     Mejorar("Mejorar", Iconos.magia), Filtros("Filtros", Iconos.filtros), Ajustar("Ajustar", Iconos.ajustar),
-    Recortar("Recortar", Iconos.recortar), Manchas("Manchas", Iconos.borrador), Tapar("Tapar", Iconos.tapar),
+    Borrar("Borrar", Iconos.quitar), Retrato("Retrato", Iconos.sonrisa), Fondo("Fondo", Iconos.persona),
+    Efectos("Efectos", Iconos.destello), Colores("Colores", Iconos.paleta), Recortar("Recortar", Iconos.recortar),
+    Manchas("Manchas", Iconos.borrador), Tapar("Tapar", Iconos.tapar),
     Texto("Texto", Iconos.texto), Dibujar("Dibujar", Iconos.lapiz),
 }
 
-private class Perilla(
+private class Perilla<T>(
     val nombre: String, val icono: ImageVector, val ayuda: String, val desdeCero: Boolean,
-    val leer: (Ajustes) -> Float, val poner: (Ajustes, Float) -> Ajustes,
+    val leer: (T) -> Float, val poner: (T, Float) -> T,
 )
 
-private val perillas = listOf(
+private val perillasEfectos = listOf<Perilla<Efectos>>(
+    Perilla("Detalle", Iconos.nitidez, "Derecha da fuerza a las texturas, izquierda las suaviza", false, { it.claridad }, { a, v -> a.copy(claridad = v) }),
+    Perilla("Enfoque", Iconos.bordes, "Arrastra en la foto para elegir qué queda nítido", true, { it.enfoque }, { a, v -> a.copy(enfoque = v) }),
+    Perilla("Quitar neblina", Iconos.nube, "Devuelve el contraste a un paisaje lavado", true, { it.neblina }, { a, v -> a.copy(neblina = v) }),
+    Perilla("Quitar ruido", Iconos.olas, "Limpia los puntitos de las fotos de noche", true, { it.ruido }, { a, v -> a.copy(ruido = v) }),
+    Perilla("Resplandor", Iconos.luz, "Las luces se derraman, como en un sueño", true, { it.resplandor }, { a, v -> a.copy(resplandor = v) }),
+    Perilla("Grano", Iconos.grano, "Textura de película", true, { it.grano }, { a, v -> a.copy(grano = v) }),
+    Perilla("Entrada de luz", Iconos.calor, "Luz cálida desde las esquinas, como en cámaras viejas", true, { it.fuga }, { a, v -> a.copy(fuga = v) }),
+    Perilla("Prisma", Iconos.prisma, "Separa los colores en los bordes", true, { it.prisma }, { a, v -> a.copy(prisma = v) }),
+)
+
+private const val ENFOQUE = 1
+
+private val perillasRetrato = listOf<Perilla<Retrato>>(
+    Perilla("Piel suave", Iconos.gota, "Empareja la piel y conserva los poros", true, { it.piel }, { a, v -> a.copy(piel = v) }),
+    Perilla("Ojeras", Iconos.luna, "Aclara debajo de los ojos", true, { it.ojeras }, { a, v -> a.copy(ojeras = v) }),
+    Perilla("Luz en la cara", Iconos.luz, "Ilumina solo la cara", true, { it.luz }, { a, v -> a.copy(luz = v) }),
+    Perilla("Ojos", Iconos.ver, "Más brillo y detalle en la mirada", true, { it.ojos }, { a, v -> a.copy(ojos = v) }),
+    Perilla("Dientes", Iconos.diente, "Blanquea sin que se vea pintado", true, { it.dientes }, { a, v -> a.copy(dientes = v) }),
+    Perilla("Labios", Iconos.labios, "Un poco más de color", true, { it.labios }, { a, v -> a.copy(labios = v) }),
+)
+
+private val ruedaColores = listOf(
+    "Rojo" to Color(0xFFF0443E), "Naranja" to Color(0xFFF58A2C), "Amarillo" to Color(0xFFF2CF2F), "Verde" to Color(0xFF3DB85A),
+    "Celeste" to Color(0xFF35C9CF), "Azul" to Color(0xFF3E6FF0), "Morado" to Color(0xFF8D4DEB), "Rosado" to Color(0xFFEF4FA8),
+)
+
+private val perillas = listOf<Perilla<Ajustes>>(
     Perilla("Luz", Iconos.luz, "Aclara u oscurece toda la foto", false, { it.luz }, { a, v -> a.copy(luz = v) }),
     Perilla("Contraste", Iconos.contraste, "Separa más lo claro de lo oscuro", false, { it.contraste }, { a, v -> a.copy(contraste = v) }),
     Perilla("Zonas oscuras", Iconos.luna, "Deja ver lo que quedó en sombra", false, { it.sombras }, { a, v -> a.copy(sombras = v) }),
@@ -248,6 +281,15 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
     var previa by remember { mutableStateOf<ImageBitmap?>(null) }
     val barrido = remember { Animatable(0f) }
     var trazoVivo by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    var pintado by remember { mutableStateOf<List<Trazo>>(emptyList()) }
+    var efecto by remember { mutableIntStateOf(0) }
+    var rasgo by remember { mutableIntStateOf(0) }
+    var tinta by remember { mutableIntStateOf(0) }
+    var ocupado by remember { mutableStateOf<String?>(null) }
+    // Las caras no cambian con los demás controles: se buscan una vez por cada cambio en la foto misma.
+    var caras by remember { mutableStateOf<Pair<Any, List<Cara>>?>(null) }
+    /** true: el dedo agrega a la persona; false: la quita; null: el dedo no pinta. */
+    var conserva by remember { mutableStateOf<Boolean?>(null) }
 
     val taller by produceState<Taller?>(null, m.id) {
         value = withContext(Dispatchers.IO) {
@@ -273,7 +315,7 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
         if (h.actual != ultimaGuardada) salir = true else cerrar()
     }
     AvisarSiSale("los cambios de la foto", h.actual != ultimaGuardada || guardando)
-    BackHandler { if (!guardando) intentarSalir() }
+    BackHandler { if (!guardando && ocupado == null) intentarSalir() }
 
     fun guardar() {
         guardando = true
@@ -290,6 +332,73 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
             }
             guardando = false
         }
+    }
+
+    /** Un trabajo que tarda, con aviso en pantalla y sin que un error cierre la app. */
+    fun trabajar(aviso: String, hacer: suspend () -> Unit) {
+        if (ocupado != null) return
+        ocupado = aviso
+        alcance.launch {
+            try {
+                hacer()
+            } catch (x: kotlinx.coroutines.CancellationException) {
+                throw x
+            } catch (x: Exception) {
+                Toast.makeText(c, "No pude hacerlo en esta foto", Toast.LENGTH_LONG).show()
+            } catch (x: OutOfMemoryError) {
+                Toast.makeText(c, "No alcanzó la memoria. Cierra otras apps e intenta de nuevo", Toast.LENGTH_LONG).show()
+            } finally {
+                ocupado = null
+            }
+        }
+    }
+
+    fun borrarPintado() {
+        val t0 = t ?: return
+        val que = pintado
+        if (que.isEmpty()) return
+        trabajar("Borrando…") {
+            val b = withContext(Dispatchers.Default) { t0.borrar(h.actual, que) }
+            if (b == null) Toast.makeText(c, "Es muy grande para rellenarlo. Bórralo por partes", Toast.LENGTH_LONG).show()
+            else {
+                h.cambiar(h.actual.copy(arreglos = h.actual.arreglos + b))
+                pintado = emptyList()
+            }
+        }
+    }
+
+    fun elegirFondo(f: Fondo) {
+        val t0 = t ?: return
+        if (f.mascara != null || f.modo == ModoFondo.Igual) {
+            h.cambiar(h.actual.copy(fondo = f))
+            return
+        }
+        trabajar("Buscando a la persona…") {
+            val m = withContext(Dispatchers.Default) { Caras.persona(t0.arreglada(h.actual), h.actual.giros) }
+            if (m.vacia) {
+                conserva = true
+                Toast.makeText(c, "No encontré una persona. Pinta con el dedo lo que quieres conservar", Toast.LENGTH_LONG).show()
+            }
+            h.cambiar(h.actual.copy(fondo = f.copy(mascara = m)))
+        }
+    }
+    val otraFoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) elegirFondo(h.actual.fondo.copy(modo = ModoFondo.Foto, foto = FotoFondo { n -> Taller.abrir(c.applicationContext, uri, n) }))
+    }
+
+    LaunchedEffect(pestana, t, e.arreglos, e.giros) {
+        if (pestana != Pestana.Borrar) pintado = emptyList()
+        if (pestana != Pestana.Fondo) conserva = null
+        val clave = listOf(h.actual.arreglos, h.actual.giros)
+        if (pestana != Pestana.Retrato || t == null || caras?.first == clave) return@LaunchedEffect
+        val lista = withContext(Dispatchers.Default) {
+            try {
+                Caras.buscar(t.arreglada(h.actual), h.actual.giros)
+            } catch (x: Exception) {
+                emptyList()
+            }
+        }
+        caras = clave to lista
     }
 
     // Al mejorar, un brillo recorre la foto y va dejando ver el resultado.
@@ -348,9 +457,11 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Lienzo(
-                    h, t, vista, previa, { barrido.value }, pestana, formas[forma].proporcion, tamano, color, trazoVivo,
+                    h, t, vista, previa, { barrido.value }, pestana, formas[forma].proporcion, tamano, color, trazoVivo, pintado,
+                    conserva, pestana == Pestana.Efectos && efecto == ENFOQUE && e.efectos.enfoque > 0,
                     Modifier.fillMaxSize(),
                     alTrazo = { trazoVivo = it },
+                    alPintar = { pintado = pintado + it },
                     alElegir = { elegido = it },
                     alAviso = { Toast.makeText(c, it, Toast.LENGTH_SHORT).show() },
                 )
@@ -390,7 +501,25 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
                         when (p) {
                             Pestana.Mejorar -> PanelMejorar(h, t) { previa = vista }
                             Pestana.Filtros -> PanelFiltros(h, t)
-                            Pestana.Ajustar -> PanelAjustar(h, perilla) { perilla = it }
+                            Pestana.Ajustar -> PanelPerillas(
+                                perillas, e.ajustes, perilla, { perilla = it }, { h.fijar() },
+                            ) { h.actual = h.actual.copy(ajustes = it) }
+                            Pestana.Borrar -> PanelBorrar(
+                                tamano, { tamano = it }, pintado.isNotEmpty(), { pintado = emptyList() }, { borrarPintado() },
+                            )
+                            Pestana.Retrato -> PanelRetrato(
+                                h, caras?.takeIf { it.first == listOf(e.arreglos, e.giros) }?.second, rasgo,
+                            ) { rasgo = it }
+                            Pestana.Fondo -> PanelFondo(
+                                h, conserva, { conserva = it }, tamano, { tamano = it }, { elegirFondo(it) },
+                            ) { otraFoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                            Pestana.Efectos -> {
+                                PanelPerillas(perillasEfectos, e.efectos, efecto, { efecto = it }, { h.fijar() }) {
+                                    h.actual = h.actual.copy(efectos = it)
+                                }
+                                if (efecto == ENFOQUE && e.efectos.enfoque > 0) FormaEnfoque(h)
+                            }
+                            Pestana.Colores -> PanelColores(h, tinta) { tinta = it }
                             Pestana.Recortar -> PanelRecortar(h, t, forma) { forma = it }
                             Pestana.Manchas -> PanelPincel("Toca un grano o una mancha y desaparece", tamano, { tamano = it }, null, {})
                             Pestana.Tapar -> PanelPincel("Pasa el dedo sobre una cara, placa o dato", tamano, { tamano = it }, null, {})
@@ -403,14 +532,15 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
             }
         }
 
-        if (guardando) Box(
+        val espera = if (guardando) "Guardando en buena calidad…" else ocupado
+        if (espera != null) Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = .7f)).clickable(enabled = false) {},
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CircularProgressIndicator()
                 Spacer(Modifier.height(16.dp))
-                Text("Guardando en buena calidad…", color = Color.White)
+                Text(espera, color = Color.White)
             }
         }
     }
@@ -437,7 +567,7 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
     )
     compartiendo?.let { uri ->
         Compartir(
-            listOf(recienCreado(uri, m.nombre.substringBeforeLast('.') + Taller.MARCA + ".jpg", false)),
+            listOf(recienCreado(uri, m.nombre.substringBeforeLast('.') + Taller.MARCA + if (ultimaGuardada.transparente) ".png" else ".jpg", false)),
             { Toast.makeText(c, it, Toast.LENGTH_LONG).show() },
         ) { compartiendo = null }
     }
@@ -460,8 +590,8 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
 @Composable
 private fun Lienzo(
     h: Historia, t: Taller, vista: ImageBitmap?, previa: ImageBitmap?, barrido: () -> Float, pestana: Pestana,
-    proporcion: Float?, tamano: Float, color: Color, vivo: List<Offset>, modifier: Modifier,
-    alTrazo: (List<Offset>) -> Unit, alElegir: (Int?) -> Unit, alAviso: (String) -> Unit,
+    proporcion: Float?, tamano: Float, color: Color, vivo: List<Offset>, pintado: List<Trazo>, conserva: Boolean?,
+    mueveEnfoque: Boolean, modifier: Modifier, alTrazo: (List<Offset>) -> Unit, alPintar: (Trazo) -> Unit, alElegir: (Int?) -> Unit, alAviso: (String) -> Unit,
 ) {
     val alcance = rememberCoroutineScope()
     val zoom = remember { Zoom() }
@@ -471,6 +601,7 @@ private fun Lienzo(
     val margen = with(d) { 14.dp.toPx() }
     val cerca = with(d) { 40.dp.toPx() }
     val recortando = pestana == Pestana.Recortar
+    val traza = pestana == Pestana.Tapar || pestana == Pestana.Dibujar || pestana == Pestana.Borrar || (pestana == Pestana.Fondo && conserva != null)
     LaunchedEffect(recortando) {
         if (recortando) {
             zoom.escala = 1f
@@ -506,6 +637,30 @@ private fun Lienzo(
         return px * q.ancho / lugar(q).width / zoom.escala / q.escala / b.width
     }
 
+    /** De la foto guardada a la pantalla, con giro, recorte y zoom. */
+    fun aPantalla(): Matrix {
+        val q = encuadre()
+        val l = lugar(q)
+        return Matrix(q.matriz).apply {
+            postScale(l.width / q.ancho, l.height / q.alto)
+            postTranslate(l.left, l.top)
+            postScale(zoom.escala, zoom.escala, caja.width / 2f, caja.height / 2f)
+            postTranslate(zoom.corrida.x, zoom.corrida.y)
+        }
+    }
+
+    fun pintarPersona(puntos: List<Offset>) {
+        val m = h.actual.fondo.mascara ?: return
+        val agrega = conserva ?: return
+        val fr = FloatArray(puntos.size * 2) { aFoto(puntos[it / 2]).let { o -> if (it % 2 == 0) o.x else o.y } }
+        val r = largo(radio)
+        alcance.launch {
+            val nueva = withContext(Dispatchers.Default) { m.pintar(fr, r, agrega, Taller.plano(t.arreglada(h.actual), max(m.w, m.h))) }
+            // Si mientras tanto se pintó otro trazo, este se suma a lo último.
+            if (h.actual.fondo.mascara === m) h.cambiar(h.actual.copy(fondo = h.actual.fondo.copy(mascara = nueva)))
+        }
+    }
+
     fun quitar(p: Offset) {
         val f = aFoto(p)
         if (f.x !in 0f..1f || f.y !in 0f..1f) return
@@ -513,7 +668,7 @@ private fun Lienzo(
         val ed = h.actual
         alcance.launch {
             val nuevo = withContext(Dispatchers.Default) {
-                val base = t.baseActual(ed)
+                val base = t.arreglada(ed)
                 val rp = max(3, (r * base.width).roundToInt())
                 val cx = (f.x * base.width).roundToInt()
                 val cy = (f.y * base.height).roundToInt()
@@ -530,7 +685,7 @@ private fun Lienzo(
                 }
             }
             if (nuevo == null) alAviso("Prueba con un tamaño más pequeño")
-            else h.cambiar(h.actual.copy(retoques = h.actual.retoques + nuevo))
+            else h.cambiar(h.actual.copy(arreglos = h.actual.arreglos + nuevo))
         }
     }
 
@@ -546,6 +701,15 @@ private fun Lienzo(
                     trazos = h.actual.trazos + Trazo(puntos.map { aFoto(it) }, largo(radio), color.toArgb()),
                 ),
             )
+            Pestana.Borrar -> if (puntos.isNotEmpty()) {
+                // Si la línea vuelve a donde empezó, se entiende que encerró el objeto.
+                val xs = puntos.map { it.x }
+                val ys = puntos.map { it.y }
+                val lado = max(xs.max() - xs.min(), ys.max() - ys.min())
+                val cerrado = puntos.size > 8 && lado > radio * 3 && (puntos.first() - puntos.last()).getDistance() < max(radio * 2, lado * .2f)
+                alPintar(Trazo(puntos.map { aFoto(it) }, largo(radio * 2), 0, cerrado))
+            }
+            Pestana.Fondo -> if (traza && puntos.isNotEmpty()) pintarPersona(puntos)
             else -> h.fijar()
         }
     }
@@ -553,13 +717,12 @@ private fun Lienzo(
 
     Box(
         modifier.clipToBounds().then(if (recortando) Modifier.systemGestureExclusion() else Modifier)
-            .onSizeChanged { caja = it }.pointerInput(pestana, t) {
+            .onSizeChanged { caja = it }.pointerInput(pestana, t, traza, mueveEnfoque) {
             awaitEachGesture {
                 val primero = awaitFirstDown()
                 val inicio = primero.position
                 var varios = false
                 val puntos = mutableListOf(inicio)
-                val traza = pestana == Pestana.Tapar || pestana == Pestana.Dibujar
 
                 // Qué se agarró: una esquina del recorte, el recorte entero o un texto.
                 val q0 = encuadre()
@@ -615,6 +778,15 @@ private fun Lienzo(
                                         },
                                     )
                                 }
+                                mueveEnfoque -> {
+                                    val z = (p - Offset(caja.width / 2f, caja.height / 2f) - zoom.corrida) / zoom.escala +
+                                        Offset(caja.width / 2f, caja.height / 2f)
+                                    h.actual = h.actual.copy(
+                                        efectos = h.actual.efectos.copy(
+                                            cx = ((z.x - l0.left) / l0.width).coerceIn(0f, 1f), cy = ((z.y - l0.top) / l0.height).coerceIn(0f, 1f),
+                                        ),
+                                    )
+                                }
                                 // Sin herramienta que use el dedo, un dedo mueve la foto ampliada.
                                 pestana != Pestana.Manchas -> zoom.mover(
                                     ev.calculatePan(), 1f, size.width.toFloat(), size.height.toFloat(),
@@ -640,6 +812,14 @@ private fun Lienzo(
             } else {
                 val l = lugar(encuadre()).translate(Offset(-margen, -margen))
                 clipPath(Path().apply { addRoundRect(RoundRect(l, CornerRadius(20.dp.toPx()))) }) {
+                    // Cuadritos: así se entiende que ahí no hay nada.
+                    if (h.actual.transparente) {
+                        val g = 12.dp.toPx()
+                        drawRect(Color(0xFFE8E8E8), l.topLeft, l.size)
+                        for (j in 0..(l.height / g).toInt()) for (i in 0..(l.width / g).toInt()) if ((i + j) % 2 == 0) {
+                            drawRect(Color(0xFFBDBDBD), Offset(l.left + i * g, l.top + j * g), Size(g, g))
+                        }
+                    }
                     this@drawWithContent.drawContent()
                 }
             }
@@ -684,17 +864,75 @@ private fun Lienzo(
                     drawCircle(Color.White, 9.dp.toPx(), o)
                 }
             }
-            if (vivo.isNotEmpty()) {
+            if (mueveEnfoque) {
+                val x = h.actual.efectos
+                val l = lugar(encuadre())
+                val centro = Offset(size.width / 2, size.height / 2)
+                val o = (Offset(l.left + x.cx * l.width, l.top + x.cy * l.height) - centro) * zoom.escala + centro + zoom.corrida
+                val r = (.05f + x.tamano * .5f * (if (x.franja) .6f else 1f)) * max(l.width, l.height) * zoom.escala
+                val raya = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 12f)))
+                if (x.franja) for (s in listOf(-1, 1)) drawLine(
+                    Color.White.copy(alpha = .8f), Offset(0f, o.y + s * r), Offset(size.width, o.y + s * r), 1.5.dp.toPx(),
+                    pathEffect = raya.pathEffect,
+                ) else drawCircle(Color.White.copy(alpha = .8f), r, o, style = raya)
+                drawCircle(Color.White, 5.dp.toPx(), o)
+            }
+            if (vivo.isNotEmpty() && pestana != Pestana.Borrar) {
                 val camino = Path().apply {
                     moveTo(vivo[0].x, vivo[0].y)
                     vivo.drop(1).forEach { lineTo(it.x, it.y) }
                     if (vivo.size == 1) lineTo(vivo[0].x + .1f, vivo[0].y)
                 }
-                val tapa = pestana == Pestana.Tapar
+                val tapa = pestana != Pestana.Dibujar
                 drawPath(
                     camino, if (tapa) Color.White.copy(alpha = .55f) else color,
                     style = Stroke(if (tapa) radio * 2 else radio, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
+            }
+        }
+        // Lo que se va a borrar, en una sola capa para que los trazos cruzados no se oscurezcan.
+        if (caja != IntSize.Zero && pestana == Pestana.Borrar) Canvas(Modifier.fillMaxSize().graphicsLayer(alpha = .55f)) {
+            val coral = Color(0xFFFF5A5F)
+            val m = aPantalla()
+            val q = encuadre()
+            val escala = q.escala * lugar(q).width / q.ancho * zoom.escala
+            fun pintar(puntos: List<Offset>, grosor: Float, lleno: Boolean) {
+                val camino = Path().apply {
+                    moveTo(puntos[0].x, puntos[0].y)
+                    puntos.drop(1).forEach { lineTo(it.x, it.y) }
+                    if (puntos.size == 1) lineTo(puntos[0].x + .1f, puntos[0].y)
+                }
+                drawPath(camino, coral, style = Stroke(grosor, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                if (lleno) drawPath(camino, coral)
+            }
+            for (x in pintado) {
+                val v = FloatArray(x.puntos.size * 2) { if (it % 2 == 0) x.puntos[it / 2].x * b.width else x.puntos[it / 2].y * b.height }
+                m.mapPoints(v)
+                pintar(x.puntos.indices.map { Offset(v[2 * it], v[2 * it + 1]) }, x.grosor * b.width * escala, x.lleno)
+            }
+            if (vivo.isNotEmpty()) pintar(vivo, radio * 2, false)
+        }
+        // Mientras se corrige el contorno, lo que es fondo se ve rojo.
+        val mascara = h.actual.fondo.mascara
+        if (caja != IntSize.Zero && pestana == Pestana.Fondo && conserva != null && mascara != null) {
+            val velo = remember(mascara) {
+                Bitmap.createBitmap(
+                    IntArray(mascara.w * mascara.h) { ((1 - mascara.a[it]) * 120).toInt().shl(24) or 0xFF5A5F }, mascara.w, mascara.h,
+                    Bitmap.Config.ARGB_8888,
+                )
+            }
+            Canvas(Modifier.fillMaxSize()) {
+                val l = lugar(encuadre())
+                val centro = Offset(size.width / 2, size.height / 2)
+                val arriba = (l.topLeft - centro) * zoom.escala + centro + zoom.corrida
+                val abajo = (l.bottomRight - centro) * zoom.escala + centro + zoom.corrida
+                clipRect(arriba.x, arriba.y, abajo.x, abajo.y) {
+                    val m = Matrix().apply {
+                        setScale(b.width / mascara.w.toFloat(), b.height / mascara.h.toFloat())
+                        postConcat(aPantalla())
+                    }
+                    drawContext.canvas.nativeCanvas.drawBitmap(velo, m, android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                }
             }
         }
     }
@@ -792,13 +1030,23 @@ private fun ColumnScope.PanelMejorar(h: Historia, t: Taller, alMejorar: () -> Un
 @Composable
 private fun PanelFiltros(h: Historia, t: Taller) {
     val e = h.actual
+    val c = LocalContext.current
+    var estilos by remember { mutableStateOf(Estilo.guardados(c)) }
+    fun guardarEstilos(l: List<Estilo>) {
+        estilos = l
+        Estilo.guardar(c, l)
+    }
+    val miniaturas by produceState<Map<Estilo, ImageBitmap>>(emptyMap(), estilos, e.auto, e.giros, e.espejo) {
+        value = withContext(Dispatchers.Default) {
+            val chico = Taller(Taller.achicar(t.original, 240))
+            estilos.associateWith { s ->
+                chico.aplicar(s.poner(Edicion(auto = e.auto, fuerzaAuto = e.fuerzaAuto, giros = e.giros, espejo = e.espejo))).asImageBitmap()
+            }
+        }
+    }
     val muestras by produceState<Map<Filtro, ImageBitmap>>(emptyMap(), e.auto, e.ajustes, e.giros, e.espejo) {
         value = withContext(Dispatchers.Default) {
-            val b = t.original
-            val k = 240f / max(b.width, b.height)
-            val chico = Taller(
-                Bitmap.createScaledBitmap(b, max(1, (b.width * k).toInt()), max(1, (b.height * k).toInt()), true),
-            )
+            val chico = Taller(Taller.achicar(t.original, 240))
             Filtro.entries.associateWith { f ->
                 chico.aplicar(
                     Edicion(
@@ -810,21 +1058,22 @@ private fun PanelFiltros(h: Historia, t: Taller) {
         }
     }
     val forma = RoundedCornerShape(20.dp)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        items(Filtro.entries, key = { it.name }) { f ->
-            val si = e.filtro == f
+    val puesto = estilos.firstOrNull { it.esIgual(e) }
+
+    @Composable
+    fun Muestra(nombre: String, si: Boolean, imagen: ImageBitmap?, tocar: () -> Unit) {
             Box(
                 Modifier.size(78.dp, 96.dp).clip(forma).background(MaterialTheme.colorScheme.surfaceVariant)
-                    .selectable(si, role = Role.Tab) { h.cambiar(h.actual.copy(filtro = f)) }
+                    .selectable(si, role = Role.Tab, onClick = tocar)
                     .then(
                         if (si) Modifier.border(2.5.dp, Brush.linearGradient(brillo()), forma)
                         else Modifier.border(1.dp, Color.White.copy(alpha = .18f), forma),
                     ),
             ) {
-                muestras[f]?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                imagen?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                 LetraContenida(1.1f) {
                     Text(
-                        f.texto,
+                        nombre,
                         Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .8f))))
                             .padding(start = 5.dp, end = 5.dp, top = 14.dp, bottom = 7.dp),
@@ -834,22 +1083,39 @@ private fun PanelFiltros(h: Historia, t: Taller) {
                     )
                 }
             }
+    }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(estilos, key = { "mio " + it.nombre }) { s ->
+            Muestra(s.nombre, s == puesto, miniaturas[s]) { h.cambiar(s.poner(h.actual)) }
+        }
+        items(Filtro.entries, key = { it.name }) { f ->
+            Muestra(f.texto, puesto == null && e.filtro == f, muestras[f]) { h.cambiar(h.actual.copy(filtro = f)) }
         }
     }
+    val conAspecto = e.filtro != Filtro.Original || e.ajustes != Ajustes() || !e.colores.nada || !e.efectos.nada
+    if (puesto != null) TextButton(onClick = { guardarEstilos(estilos - puesto) }, colors = textoRojo()) {
+        Text("Eliminar «${puesto.nombre}»")
+    } else if (conAspecto) TextButton(onClick = {
+        val n = (estilos.mapNotNull { it.nombre.removePrefix("Mío ").toIntOrNull() }.maxOrNull() ?: 0) + 1
+        guardarEstilos(listOf(Estilo.de("Mío $n", h.actual)) + estilos)
+    }) { Text("Guardar como estilo mío") }
     if (e.filtro != Filtro.Original) Deslizador("Fuerza", e.fuerzaFiltro, 0f..1f, { h.fijar() }) {
         h.actual = h.actual.copy(fuerzaFiltro = it)
     }
 }
 
 @Composable
-private fun PanelAjustar(h: Historia, cual: Int, elegir: (Int) -> Unit) {
-    val e = h.actual
-    val p = perillas[cual]
+private fun <T> PanelPerillas(
+    lista: List<Perilla<T>>, actual: T, cual: Int, elegir: (Int) -> Unit, alSoltar: () -> Unit, poner: (T) -> Unit,
+) {
+    val p = lista[cual]
+    // El control puede llegar después de un cambio que aún no se ha dibujado: se parte siempre de lo último.
+    val ultimo by rememberUpdatedState(actual)
     val tonos = brillo()
     val pista = MaterialTheme.colorScheme.onBackground.copy(alpha = .14f)
     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        itemsIndexed(perillas) { i, x ->
-            val v = x.leer(e.ajustes)
+        itemsIndexed(lista) { i, x ->
+            val v = x.leer(actual)
             val si = i == cual
             // Cada control es un reloj: el arco muestra cuánto se movió y hacia qué lado.
             Box(
@@ -874,11 +1140,137 @@ private fun PanelAjustar(h: Historia, cual: Int, elegir: (Int) -> Unit) {
             }
         }
     }
-    Deslizador(p.nombre, p.leer(e.ajustes), (if (p.desdeCero) 0f else -1f)..1f, { h.fijar() }) { v ->
+    Deslizador(p.nombre, p.leer(actual), (if (p.desdeCero) 0f else -1f)..1f, alSoltar) { v ->
         // Cerca del centro se pega al cero, para poder volver sin afinar el pulso.
-        h.actual = h.actual.copy(ajustes = p.poner(h.actual.ajustes, if (abs(v) < .04f) 0f else v))
+        poner(p.poner(ultimo, if (abs(v) < .04f) 0f else v))
     }
     Apagado(p.ayuda)
+}
+
+@Composable
+private fun FormaEnfoque(h: Historia) {
+    val x = h.actual.efectos
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        for ((nombre, franja) in listOf("Círculo" to false, "Franja" to true)) FilterChip(
+            x.franja == franja, { h.cambiar(h.actual.copy(efectos = h.actual.efectos.copy(franja = franja))) },
+            { LetraContenida { Text(nombre, maxLines = 1) } },
+        )
+        Slider(
+            x.tamano, { h.actual = h.actual.copy(efectos = h.actual.efectos.copy(tamano = it)) }, Modifier.weight(1f),
+            onValueChangeFinished = { h.fijar() }, descripcion = "Tamaño del enfoque",
+        )
+    }
+}
+
+@Composable
+private fun ColumnScope.PanelBorrar(
+    tamano: Float, cambiar: (Float) -> Unit, hay: Boolean, limpiar: () -> Unit, borrar: () -> Unit,
+) {
+    if (!hay) Apagado("Pinta encima de lo que sobra, o enciérralo en un círculo")
+    PanelPincel(null, tamano, cambiar, null, {})
+    if (hay) Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        TextButton(onClick = limpiar) { Text("Limpiar", maxLines = 1) }
+        Button(onClick = borrar, modifier = Modifier.weight(1f)) {
+            Icon(Iconos.quitar, null, Modifier.size(22.dp))
+            Text("Quitar de la foto", maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.PanelRetrato(h: Historia, caras: List<Cara>?, cual: Int, elegir: (Int) -> Unit) {
+    when {
+        caras == null -> Row(
+            Modifier.align(Alignment.CenterHorizontally), Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+        ) {
+            CircularProgressIndicator(Modifier.size(26.dp))
+            Text("Buscando caras…")
+        }
+        caras.isEmpty() -> Apagado("No encontré una cara en esta foto. Funciona mejor de frente y con buena luz")
+        else -> PanelPerillas(perillasRetrato, h.actual.retrato, cual, elegir, { h.fijar() }) {
+            h.actual = h.actual.copy(retrato = it, caras = caras)
+        }
+    }
+}
+
+@Composable
+private fun PanelFondo(
+    h: Historia, conserva: Boolean?, cambiarPincel: (Boolean?) -> Unit, tamano: Float, cambiar: (Float) -> Unit,
+    elegir: (Fondo) -> Unit, otraFoto: () -> Unit,
+) {
+    val f = h.actual.fondo
+    val iconos = listOf(Iconos.cerrar, Iconos.bordes, Iconos.contraste, Iconos.paleta, Iconos.galeria, Iconos.quitar)
+    LazyRow {
+        items(ModoFondo.entries, key = { it.name }) { m ->
+            Circulo(iconos[m.ordinal], m.texto, f.modo == m, Modifier.width(88.dp)) {
+                if (m == ModoFondo.Foto) otraFoto()
+                // El blanco y negro a medias no se entiende: empieza completo.
+                else elegir(f.copy(modo = m, fuerza = if (m == ModoFondo.Gris) 1f else .5f))
+                if (m == ModoFondo.Igual) cambiarPincel(null)
+            }
+        }
+    }
+    if (!f.activo) {
+        Apagado("Separa a la persona y cambia lo de atrás")
+        return
+    }
+    when (f.modo) {
+        ModoFondo.Desenfocar, ModoFondo.Gris -> if (conserva == null) Deslizador("Fuerza", f.fuerza, 0f..1f, { h.fijar() }) {
+            h.actual = h.actual.copy(fondo = h.actual.fondo.copy(fuerza = it))
+        }
+        ModoFondo.Color -> if (conserva == null) Paleta(Color(f.color)) { elegir(f.copy(color = it.toArgb())) }
+        else -> Unit
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        for ((nombre, agrega) in listOf("Conservar" to true, "Es fondo" to false)) FilterChip(
+            conserva == agrega, { cambiarPincel(if (conserva == agrega) null else agrega) },
+            { LetraContenida { Text(nombre, maxLines = 1) } },
+        )
+        if (conserva == null) LetraContenida { Apagado("Corrige el contorno") }
+        else Slider(tamano, cambiar, Modifier.weight(1f), descripcion = "Tamaño")
+    }
+}
+
+@Composable
+private fun PanelColores(h: Historia, cual: Int, elegir: (Int) -> Unit) {
+    val e = h.actual.colores
+    var que by remember { mutableIntStateOf(1) }
+    val listas = listOf(e.tono, e.viveza, e.luz)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        ruedaColores.forEachIndexed { i, (nombre, x) ->
+            val si = i == cual
+            Box(
+                Modifier.weight(1f).height(48.dp).selectable(si, role = Role.RadioButton) { elegir(i) }
+                    .semantics { contentDescription = nombre },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier.size(if (si) 38.dp else 30.dp).then(if (si) Modifier.border(2.dp, Color.White, CircleShape) else Modifier)
+                        .padding(if (si) 4.dp else 0.dp).background(x, CircleShape),
+                )
+                // Un punto debajo de los que ya se cambiaron.
+                if (listas.any { it[i] != 0f }) Box(
+                    Modifier.align(Alignment.BottomCenter).size(5.dp).background(MaterialTheme.colorScheme.primary, CircleShape),
+                )
+            }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Tono", "Viveza", "Luz").forEachIndexed { i, x ->
+            FilterChip(que == i, { que = i }, { LetraContenida { Text(x, maxLines = 1) } })
+        }
+    }
+    Deslizador(ruedaColores[cual].first, listas[que][cual], -1f..1f, { h.fijar() }) { v ->
+        val a = h.actual.colores
+        fun nueva(l: List<Float>) = l.mapIndexed { i, o -> if (i == cual) (if (abs(v) < .04f) 0f else v) else o }
+        h.actual = h.actual.copy(
+            colores = when (que) {
+                0 -> a.copy(tono = nueva(a.tono))
+                1 -> a.copy(viveza = nueva(a.viveza))
+                else -> a.copy(luz = nueva(a.luz))
+            },
+        )
+    }
 }
 
 @Composable
@@ -990,7 +1382,7 @@ private fun ColumnScope.PanelTexto(h: Historia, elegido: Int?, elegir: (Int?) ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             Circulo(Iconos.mas, "Otro", false, Modifier.weight(1f)) { agregar() }
             Circulo(Iconos.lapiz, "Cambiar", false, Modifier.weight(1f)) { escribir(l) }
-            Circulo(Iconos.fondo, "Fondo", l.fondo, Modifier.weight(1f)) { poner(l.copy(fondo = !l.fondo), true) }
+            Circulo(Iconos.fondo, "Caja", l.fondo, Modifier.weight(1f)) { poner(l.copy(fondo = !l.fondo), true) }
             Circulo(Iconos.basura, "Quitar", false, Modifier.weight(1f)) {
                 h.cambiar(h.actual.copy(letreros = h.actual.letreros.filter { it.id != l.id }))
                 elegir(null)

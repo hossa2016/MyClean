@@ -316,40 +316,36 @@ frescos()
             d.takeScreenshot(File(dir, "71c_barrido.png"), 0.5f, 90)
             Thread.sleep(1500)
             foto("72_mejorada")
-            tocar("Filtros")
+            herramienta("Filtros")
             Thread.sleep(1500)
             tocar("Cálido")
             Thread.sleep(1200)
             foto("73_filtro")
-            tocar("Ajustar")
+            herramienta("Ajustar")
             d.findObject(By.desc("Contraste")).click()
             foto("74_ajustar")
             val w = d.displayWidth
             val h = d.displayHeight
-            val pestanas = d.findObject(By.text("Ajustar")).visibleBounds.centerY()
-            tocar("Recortar")
+            herramienta("Recortar")
             tocar("Cuadrada")
             Thread.sleep(800)
             foto("75_recortar")
             d.swipe(w / 2, h * 35 / 100, w * 60 / 100, h * 35 / 100, 30)
             Thread.sleep(800)
             foto("75b_estirado")
-            d.swipe(w * 9 / 10, pestanas, w / 5, pestanas, 25)
-            Thread.sleep(800)
-            tocar("Manchas")
+            herramienta("Manchas")
             d.click(w / 2, h * 2 / 5)
             Thread.sleep(1500)
-            tocar("Tapar")
+            herramienta("Tapar")
+            Thread.sleep(600)
             d.swipe(w * 3 / 10, h * 3 / 10, w * 5 / 10, h * 3 / 10, 30)
             Thread.sleep(1500)
             foto("76_tapado")
-            d.swipe(w * 9 / 10, pestanas, w / 5, pestanas, 25)
-            Thread.sleep(800)
-            tocar("Dibujar")
+            herramienta("Dibujar")
             d.swipe(w * 3 / 10, h / 2, w * 7 / 10, h / 2, 30)
             Thread.sleep(1200)
             foto("77_dibujo")
-            tocar("Texto")
+            herramienta("Texto")
             tocar("Agregar texto")
             Thread.sleep(1200)
             d.findObject(By.clazz("android.widget.EditText")).text = "Vacaciones 2026"
@@ -358,7 +354,7 @@ frescos()
             d.swipe(w / 2, h * 40 / 100, w / 2, h * 28 / 100, 30)
             Thread.sleep(1000)
             foto("78_texto")
-            tocar("Fondo")
+            tocar("Caja")
             Thread.sleep(800)
             foto("78b_fondo")
             d.findObject(By.desc("Deshacer")).click()
@@ -367,6 +363,120 @@ frescos()
             d.wait(Until.hasObject(By.text("Foto guardada")), 60000)
             foto("79_guardada")
             tocar("Listo")
+        }
+        paso("motor nuevo") {
+            val b = android.graphics.BitmapFactory.decodeStream(
+                InstrumentationRegistry.getInstrumentation().context.assets.open("retrato.jpg"),
+            )
+            fun guardar(n: String, x: Bitmap) = File(dir, "$n.png").outputStream().use { x.compress(Bitmap.CompressFormat.PNG, 90, it) }
+            val derechas = Caras.buscar(b, 0)
+            exigir("encuentra una cara", derechas.size == 1)
+            // La misma foto acostada y corregida con un giro debe dar los mismos contornos.
+            val acostada = Bitmap.createBitmap(b, 0, 0, b.width, b.height, android.graphics.Matrix().apply { postRotate(-90f) }, true)
+            val g = Caras.buscar(acostada, 1)
+            val a0 = derechas.firstOrNull()?.ovalo
+            exigir(
+                "y también en una foto acostada",
+                g.size == 1 && a0 != null && kotlin.math.abs(g[0].ovalo[1] - (1 - a0[0])) < .03f && kotlin.math.abs(g[0].ovalo[0] - a0[1]) < .03f,
+            )
+            val m = Caras.persona(b, 0)
+            exigir("separa a la persona", m.en(.43f, .22f) > .9f && m.en(.95f, .05f) < .1f && m.en(.55f, .06f) < .2f)
+            kotlinx.coroutines.runBlocking {
+                val e = Edicion(caras = derechas, retrato = Retrato(.7f, .7f, .3f, .6f, .7f, .4f))
+                val t0 = System.nanoTime()
+                guardar("M1_retrato", Taller(b).aplicar(e))
+                for (modo in ModoFondo.entries.drop(1)) guardar(
+                    "M2_${modo.name}",
+                    Taller(b).aplicar(
+                        e.copy(fondo = Fondo(modo, .6f, 0xFF3ECF8E.toInt(), FotoFondo { Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) } }, m)),
+                    ),
+                )
+                // La misma edición en la vista previa y en la copia grande.
+                val marca = listOf(Trazo((0..20).map { androidx.compose.ui.geometry.Offset(.80f, .03f + it * .025f) }, .24f, 0))
+                val chico = Taller(Bitmap.createScaledBitmap(b, 1100, 1100, true))
+                val z = chico.borrar(Edicion(), marca)
+                exigir("sabe borrar un objeto", z != null)
+                val todo = e.copy(
+                    arreglos = listOfNotNull(z), fondo = Fondo(ModoFondo.Desenfocar, .5f, mascara = m), filtro = Filtro.Dorado,
+                    efectos = Efectos(claridad = .3f, grano = .2f, enfoque = .5f, neblina = .2f, ruido = .3f, prisma = .2f, fuga = .3f),
+                    colores = Colores(viveza = listOf(0f, .5f, 0f, 0f, 0f, 0f, 0f, 0f)),
+                )
+                guardar("M3_borrado", chico.aplicar(Edicion(arreglos = listOfNotNull(z))))
+                val previa = chico.aplicar(todo)
+                val final = Taller(Bitmap.createScaledBitmap(b, 2600, 2600, true), recordar = false).aplicar(todo)
+                guardar("M4_todo", previa)
+                val f = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(final, 110, 110, true), 110, 110, true)
+                val p = Bitmap.createScaledBitmap(previa, 110, 110, true)
+                var dif = 0L
+                for (y in 0 until 110) for (x in 0 until 110) dif += kotlin.math.abs(Color.green(f.getPixel(x, y)) - Color.green(p.getPixel(x, y)))
+                anotar("motor nuevo: ${(System.nanoTime() - t0) / 1_000_000} ms; la copia difiere de la vista ${"%.1f".format(dif / 12100.0)} de 255")
+                exigir("la copia se ve como la vista previa", dif / 12100.0 < 9)
+            }
+        }
+        paso("editor nuevo") {
+            val b = android.graphics.BitmapFactory.decodeStream(
+                InstrumentationRegistry.getInstrumentation().context.assets.open("retrato.jpg"),
+            )
+            val uri = Taller.escribir(c, "retrato_prueba", "DCIM/Camera/", System.currentTimeMillis(), b, null)
+            ir(Pantalla.Inicio)
+            enModelo { it.editando = recienCreado(uri, "retrato_prueba.jpg", false) }
+            d.wait(Until.hasObject(By.text("Mejorar foto")), 10000)
+            val w = d.displayWidth
+            val h = d.displayHeight
+            herramienta("Borrar")
+            Thread.sleep(600)
+            foto("E1_borrar")
+            d.swipe(w * 80 / 100, h * 26 / 100, w * 80 / 100, h * 40 / 100, 30)
+            d.swipe(w * 76 / 100, h * 40 / 100, w * 76 / 100, h * 28 / 100, 30)
+            foto("E2_pintado")
+            tocar("Quitar de la foto")
+            d.wait(Until.gone(By.text("Borrando…")), 60000)
+            foto("E3_borrado")
+            herramienta("Retrato")
+            d.wait(Until.hasObject(By.desc("Piel suave")), 30000)
+            Thread.sleep(600)
+            subir("Piel suave")
+            d.findObject(By.desc("Dientes")).click()
+            subir("Dientes")
+            foto("E4_retrato")
+            herramienta("Fondo")
+            tocar("Desenfocar")
+            d.wait(Until.gone(By.textStartsWith("Buscando a la")), 60000)
+            Thread.sleep(1500)
+            foto("E5_fondo")
+            tocar("Conservar")
+            d.swipe(w * 80 / 100, h * 48 / 100, w * 86 / 100, h * 54 / 100, 30)
+            Thread.sleep(1500)
+            foto("E6_contorno")
+            tocar("Conservar")
+            herramienta("Efectos")
+            d.findObject(By.desc("Enfoque")).click()
+            subir("Enfoque")
+            d.swipe(w / 2, h * 45 / 100, w * 45 / 100, h * 30 / 100, 30)
+            foto("E7_enfoque")
+            herramienta("Colores")
+            d.findObject(By.desc("Naranja")).click()
+            subir("Naranja")
+            foto("E8_colores")
+            herramienta("Filtros")
+            tocar("Guardar como estilo")
+            Thread.sleep(1500)
+            foto("E9_estilo")
+            exigir("guarda el estilo", Estilo.guardados(c).size == 1)
+            tocar("Eliminar")
+            exigir("y lo elimina", Estilo.guardados(c).isEmpty())
+            herramienta("Fondo")
+            val lista = d.findObject(By.text("Blanco y negro")).visibleBounds
+            d.swipe(w * 9 / 10, lista.centerY(), w / 6, lista.centerY(), 25)
+            tocar("Quitar")
+            Thread.sleep(1500)
+            foto("E10_sin_fondo")
+            tocar("Guardar")
+            d.wait(Until.hasObject(By.text("Foto guardada")), 60000)
+            foto("E11_guardada")
+            tocar("Listo")
+            exigir("sin fondo queda en PNG", d.executeShellCommand("ls /sdcard/Pictures/Iris/").contains("retrato_prueba_editada.png"))
+            d.executeShellCommand("cp /sdcard/Pictures/Iris/retrato_prueba_editada.png ${dir.path}/E12_archivo.png")
         }
         paso("parecidas") {
             ir(Pantalla.Parecidas)
@@ -613,6 +723,34 @@ frescos()
             foto("60_inicio_final")
         }
         File(dir, "fallos.txt").writeText(fallos.joinToString("\n").ifEmpty { "ninguno" })
+    }
+
+    /** Corre la barra de herramientas hasta que aparezca la que se busca. */
+    private fun herramienta(n: String) {
+        for (k in 0..7) {
+            frescos()
+            val o = d.findObjects(By.text(n)).maxByOrNull { it.visibleBounds.centerY() }
+            val y = d.displayHeight * 92 / 100
+            if (o != null && o.visibleBounds.centerY() > d.displayHeight * 8 / 10) {
+                o.click()
+                Thread.sleep(900)
+                return
+            }
+            val de = if (k < 4) 8 else 2
+            d.swipe(d.displayWidth * de / 10, y, d.displayWidth * (10 - de) / 10, y, 25)
+            Thread.sleep(700)
+        }
+        fallos += "no encontré la herramienta «$n»"
+    }
+
+    /** Lleva un control a tres cuartos. */
+    private fun subir(n: String) {
+        Thread.sleep(400)
+        frescos()
+        val o = d.findObjects(By.desc(n)).maxByOrNull { it.visibleBounds.width() } ?: return
+        val r = o.visibleBounds
+        d.swipe(r.centerX(), r.centerY(), r.left + r.width() * 78 / 100, r.centerY(), 20)
+        Thread.sleep(900)
     }
 
     /** Le pregunta a la app misma, sin depender de lo que se lee en pantalla. */

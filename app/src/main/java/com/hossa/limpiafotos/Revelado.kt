@@ -22,21 +22,25 @@ data class Ajustes(
     val bordes: Float = 0f,
     val desvanecer: Float = 0f,
 ) {
-    private fun lista() =
+    fun lista() =
         floatArrayOf(luz, contraste, sombras, luces, color, calidez, nitidez, bordes, desvanecer)
 
     fun mas(otro: Ajustes, fuerza: Float): Ajustes {
         val a = lista()
         val b = otro.lista()
         val r = FloatArray(a.size) { (a[it] + b[it] * fuerza).coerceIn(-1f, 1f) }
-        return Ajustes(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8])
+        return de(r)
+    }
+
+    companion object {
+        fun de(r: FloatArray) = Ajustes(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8])
     }
 }
 
 /** Tintes en rojo, verde y azul que se suman a las zonas oscuras y a las claras. */
 class Tinte(val oscuro: FloatArray, val claro: FloatArray)
 
-enum class Filtro(val texto: String, val ajustes: Ajustes, val tinte: Tinte? = null) {
+enum class Filtro(val texto: String, val ajustes: Ajustes, val tinte: Tinte? = null, val efectos: Efectos = Efectos()) {
     Original("Original", Ajustes()),
     Vivo("Vivo", Ajustes(contraste = .28f, color = .55f, sombras = .12f, nitidez = .2f)),
     Calido("Cálido", Ajustes(luz = .08f, calidez = .45f, color = .15f)),
@@ -56,8 +60,50 @@ enum class Filtro(val texto: String, val ajustes: Ajustes, val tinte: Tinte? = n
         "Antiguo", Ajustes(contraste = -.12f, color = -.35f, calidez = .22f, desvanecer = .65f, bordes = .30f),
         Tinte(floatArrayOf(.02f, .0f, .03f), floatArrayOf(.04f, .03f, -.03f)),
     ),
+    Pelicula(
+        "Película", Ajustes(contraste = .10f, color = -.06f, desvanecer = .35f, calidez = .10f),
+        Tinte(floatArrayOf(-.01f, .02f, .03f), floatArrayOf(.04f, .02f, -.04f)), Efectos(grano = .35f),
+    ),
+    Instantanea(
+        "Instantánea", Ajustes(luz = .14f, contraste = -.08f, color = -.18f, desvanecer = .5f, bordes = .2f),
+        Tinte(floatArrayOf(.0f, .03f, .05f), floatArrayOf(.05f, .03f, -.02f)), Efectos(fuga = .25f, grano = .2f),
+    ),
+    Dorado(
+        "Dorado", Ajustes(luz = .06f, calidez = .35f, color = .10f, sombras = .15f),
+        Tinte(floatArrayOf(.03f, .01f, -.02f), floatArrayOf(.06f, .035f, -.05f)), Efectos(resplandor = .25f),
+    ),
+    Ciudad(
+        "Ciudad", Ajustes(contraste = .32f, color = .12f, sombras = .10f, nitidez = .2f),
+        Tinte(floatArrayOf(-.05f, .02f, .05f), floatArrayOf(.07f, .02f, -.06f)), Efectos(claridad = .30f),
+    ),
+    Noche(
+        "Noche", Ajustes(contraste = .22f, color = .30f, sombras = -.10f),
+        Tinte(floatArrayOf(.03f, -.02f, .10f), floatArrayOf(.05f, -.02f, .05f)), Efectos(resplandor = .35f),
+    ),
+    Bosque(
+        "Bosque", Ajustes(contraste = .14f, color = -.05f, calidez = -.06f, desvanecer = .18f),
+        Tinte(floatArrayOf(-.03f, .025f, .0f), floatArrayOf(.0f, .03f, -.03f)),
+    ),
+    Rosado(
+        "Rosado", Ajustes(luz = .12f, contraste = -.08f, color = .05f, desvanecer = .2f),
+        Tinte(floatArrayOf(.03f, -.01f, .03f), floatArrayOf(.06f, -.005f, .025f)), Efectos(resplandor = .2f),
+    ),
+    Sueno(
+        "Sueño", Ajustes(luz = .14f, contraste = -.18f, color = .08f, calidez = .08f), null,
+        Efectos(claridad = -.45f, resplandor = .5f),
+    ),
+    Comida("Comida", Ajustes(luz = .12f, contraste = .15f, color = .35f, calidez = .14f, nitidez = .3f), null, Efectos(claridad = .2f)),
+    Paisaje(
+        "Paisaje", Ajustes(contraste = .15f, color = .40f, sombras = .22f, luces = -.25f, nitidez = .3f), null, Efectos(claridad = .35f),
+    ),
+    Mate("Mate", Ajustes(contraste = .08f, color = -.20f, desvanecer = .55f)),
     Suave("Suave", Ajustes(luz = .18f, contraste = -.25f, color = -.12f, desvanecer = .45f)),
     Grises("Blanco y negro", Ajustes(color = -1f, contraste = .15f)),
+    Cafe(
+        "Café", Ajustes(color = -1f, contraste = .05f, desvanecer = .25f),
+        Tinte(floatArrayOf(.05f, .02f, -.02f), floatArrayOf(.07f, .02f, -.08f)),
+    ),
+    Plata("Plata", Ajustes(color = -1f, luz = .12f, contraste = -.05f, desvanecer = .3f), null, Efectos(grano = .3f)),
     Drama("Drama", Ajustes(color = -1f, contraste = .70f, bordes = .45f, nitidez = .3f)),
 }
 

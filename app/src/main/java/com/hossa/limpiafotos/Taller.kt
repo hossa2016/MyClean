@@ -23,6 +23,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -33,9 +35,20 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 // Todo se guarda en fracciones de la foto original, así la vista previa y la foto final coinciden.
-data class Retoque(val x: Float, val y: Float, val radio: Float, val dx: Float, val dy: Float)
+data class Retoque(val x: Float, val y: Float, val radio: Float, val dx: Float, val dy: Float) : Arreglo
 
-data class Trazo(val puntos: List<Offset>, val grosor: Float, val color: Int)
+/** [lleno]: el dedo encerró una zona, y cuenta todo lo de adentro. */
+data class Trazo(val puntos: List<Offset>, val grosor: Float, val color: Int, val lleno: Boolean = false)
+
+/** Otra foto para poner detrás. [abrir] la entrega con ese máximo de puntos. */
+class FotoFondo(val abrir: (Int) -> Bitmap)
+
+data class Fondo(
+    val modo: ModoFondo = ModoFondo.Igual, val fuerza: Float = .5f, val color: Int = -1,
+    val foto: FotoFondo? = null, val mascara: Mascara? = null,
+) {
+    val activo get() = modo != ModoFondo.Igual && mascara != null
+}
 
 data class Letrero(
     val id: Int, val texto: String, val x: Float, val y: Float,
@@ -52,13 +65,21 @@ data class Edicion(
     val espejo: Boolean = false,
     val grados: Float = 0f,
     val recorte: Marco01 = Marco01(),
-    val retoques: List<Retoque> = emptyList(),
+    val colores: Colores = Colores(),
+    val efectos: Efectos = Efectos(),
+    val arreglos: List<Arreglo> = emptyList(),
+    val caras: List<Cara> = emptyList(),
+    val retrato: Retrato = Retrato(),
+    val fondo: Fondo = Fondo(),
     val tapados: List<Trazo> = emptyList(),
     val trazos: List<Trazo> = emptyList(),
     val letreros: List<Letrero> = emptyList(),
 ) {
     val total: Ajustes
         get() = (auto?.let { ajustes.mas(it, fuerzaAuto) } ?: ajustes).mas(filtro.ajustes, fuerzaFiltro)
+
+    val acabado: Efectos get() = efectos.mas(filtro.efectos, fuerzaFiltro)
+    val transparente get() = fondo.activo && fondo.modo == ModoFondo.Sin
 
     /** Solo el encuadre: sirve para comparar con el antes. */
     fun soloEncuadre() = Edicion(giros = giros, espejo = espejo, grados = grados, recorte = recorte)
@@ -84,24 +105,60 @@ fun encuadrar(w: Int, h: Int, e: Edicion, recortar: Boolean): Encuadre {
 
 /** Aplica una edición sobre una foto. Recuerda los pasos intermedios para que mover un control sea fluido. */
 class Taller(val original: Bitmap, private val recordar: Boolean = true) {
-    private var claveBase: Any? = null
-    private var claveColor: Any? = null
-    private var base: Bitmap = original
-    private var color: Bitmap? = null
+    /** Resultado de un paso, para no repetirlo mientras no cambie lo que tiene antes. */
+    private class Paso {
+        var clave: Any? = null
+        var foto: Bitmap? = null
+    }
 
-    fun baseActual(e: Edicion): Bitmap {
-        val clave = e.retoques to e.tapados
-        if (clave == claveBase) return base
-        base = if (e.retoques.isEmpty() && e.tapados.isEmpty()) original else retocar(e)
-        claveBase = clave
-        return base
+    private val pasos = List(4) { Paso() }
+    private val turno = Mutex()
+    private var bellezas: Pair<Any, Map<Cara, Belleza>>? = null
+    private var claveColor: Any? = null
+    private var color: Bitmap? = null
+    private var claveFinal: Any? = null
+    private var final: Bitmap? = null
+
+    private suspend fun paso(n: Int, clave: Any, antes: Bitmap, hace: Boolean, hacer: suspend (Bitmap) -> Unit): Bitmap {
+        if (!hace) return antes
+        val p = pasos[n]
+        p.foto?.let { if (p.clave == clave) return it }
+        // Al guardar se trabaja sobre la misma copia: una foto grande ocupa mucha memoria.
+        val b = if (recordar || antes === original) checkNotNull(antes.copy(Bitmap.Config.ARGB_8888, true)) { "No alcanzó la memoria" } else antes
+        if (!recordar && antes === original) original.recycle()
+        hacer(b)
+        p.foto = b
+        p.clave = clave
+        return b
+    }
+
+    /** La foto con manchas y objetos quitados, antes de cualquier otra cosa. */
+    suspend fun arreglada(e: Edicion): Bitmap = turno.withLock { arreglar(e) }
+
+    private suspend fun arreglar(e: Edicion) = paso(0, e.arreglos, original, e.arreglos.isNotEmpty()) { b ->
+        for (x in e.arreglos) when (x) {
+            is Retoque -> curar(b, x)
+            is Borrado -> rellenar(b, x)
+        }
+    }
+
+    suspend fun baseActual(e: Edicion): Bitmap = turno.withLock {
+        var b = arreglar(e)
+        val embellece = e.caras.isNotEmpty() && e.retrato != Retrato()
+        val k1 = listOf(e.arreglos, e.caras, e.retrato)
+        b = paso(1, k1, b, embellece) { embellecer(it, e) }
+        val k2 = listOf(if (embellece) k1 else e.arreglos, e.fondo)
+        b = paso(2, k2, b, e.fondo.activo) { ponerFondo(it, e.fondo) }
+        paso(3, listOf(k2, e.tapados), b, e.tapados.isNotEmpty()) { pixelar(it, e.tapados) }
     }
 
     suspend fun aplicar(e: Edicion, recortar: Boolean = true): Bitmap {
         val b = baseActual(e)
-        val q = encuadrar(b.width, b.height, e, recortar)
+        val w = b.width
+        val h = b.height
+        val q = encuadrar(w, h, e, recortar)
         val clave = listOf(
-            claveBase, e.total, e.filtro, e.fuerzaFiltro, e.giros, e.espejo, e.grados,
+            e.arreglos, e.caras, e.retrato, e.fondo, e.tapados, e.total, e.filtro, e.fuerzaFiltro, e.giros, e.espejo, e.grados,
             if (recortar) e.recorte else null,
         )
         var listo = color
@@ -118,51 +175,164 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
                 claveColor = clave
             }
         }
+        if (!e.acabado.nada || !e.colores.nada) {
+            val clave2 = listOf(clave, e.acabado, e.colores)
+            val previo = final
+            if (previo == null || clave2 != claveFinal) {
+                val nuevo = acabar(listo, e.acabado, e.colores)
+                if (recordar) {
+                    final = nuevo
+                    claveFinal = clave2
+                } else listo.recycle()
+                listo = nuevo
+            } else listo = previo
+        }
         if (e.trazos.isEmpty() && e.letreros.isEmpty()) return listo
         val salida = if (recordar) listo.copy(Bitmap.Config.ARGB_8888, true) else listo
-        dibujarEncima(salida, e, q, b.width, b.height)
+        dibujarEncima(salida, e, q, w, h)
         return salida
     }
 
-    private fun retocar(e: Edicion): Bitmap {
-        val b = original.copy(Bitmap.Config.ARGB_8888, true)
+    /** Calcula cómo borrar lo que se pintó. null si es demasiado grande para rellenarlo con lo que queda. */
+    suspend fun borrar(e: Edicion, pintado: List<Trazo>): Borrado? {
+        val b = arreglada(e)
         val w = b.width.toFloat()
         val h = b.height.toFloat()
-        for (r in e.retoques) {
-            val radio = max(2, (r.radio * w).roundToInt())
-            val dx = (r.dx * w).roundToInt()
-            val dy = (r.dy * w).roundToInt()
-            val cx = (r.x * w).roundToInt()
-            val cy = (r.y * h).roundToInt()
-            val m = (radio * 1.5f).toInt() + 2
-            val x0 = max(0, min(cx, cx + dx) - m)
-            val y0 = max(0, min(cy, cy + dy) - m)
-            val aw = min(b.width, max(cx, cx + dx) + m) - x0
-            val ah = min(b.height, max(cy, cy + dy) + m) - y0
-            if (aw <= 0 || ah <= 0) continue
-            val p = IntArray(aw * ah)
-            b.getPixels(p, 0, aw, x0, y0, aw, ah)
-            Revelado.tapar(p, aw, ah, cx - x0, cy - y0, radio, dx, dy)
-            b.setPixels(p, 0, aw, x0, y0, aw, ah)
-        }
-        if (e.tapados.isNotEmpty()) {
-            // Cuadros grandes: con pocos cuadros no se puede reconstruir una cara o un número.
-            val lado = max(b.width, b.height) / 36f
-            val chica = Bitmap.createScaledBitmap(
-                b, max(1, (w / lado).roundToInt()), max(1, (h / lado).roundToInt()), true,
-            )
-            val sombra = BitmapShader(chica, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-            sombra.setLocalMatrix(Matrix().apply { setScale(w / chica.width, h / chica.height) })
-            val c = Canvas(b)
-            for (t in e.tapados) {
-                val pincel = pincel(t.grosor * w).apply {
-                    shader = sombra
-                    isFilterBitmap = false
-                }
-                c.drawPath(camino(t.puntos) { Offset(it.x * w, it.y * h) }, pincel)
+        val r = pintado.maxOf { it.grosor } * w / 2
+        val xs = pintado.flatMap { t -> t.puntos.map { it.x * w } }
+        val ys = pintado.flatMap { t -> t.puntos.map { it.y * h } }
+        val lado = max(xs.max() - xs.min(), ys.max() - ys.min()) + 2 * r
+        // Cuánto de la foto se mira alrededor para encontrar con qué rellenar.
+        val m = r + max(lado * .9f, max(w, h) * .12f)
+        val x0 = max(0f, xs.min() - m).toInt()
+        val y0 = max(0f, ys.min() - m).toInt()
+        val zw = min(w, xs.max() + m).toInt() - x0
+        val zh = min(h, ys.max() + m).toInt() - y0
+        if (zw < 16 || zh < 16) return null
+        val trozo = Bitmap.createBitmap(b, x0, y0, zw, zh)
+        val chica = achicar(trozo, Relleno.LADO)
+        val gw = chica.width
+        val gh = chica.height
+        val k = gw / zw.toFloat()
+        val p = IntArray(gw * gh)
+        chica.getPixels(p, 0, gw, 0, 0, gw, gh)
+        val marca = FloatArray(gw * gh)
+        for (t in pintado) {
+            val puntos = FloatArray(t.puntos.size * 2) { i ->
+                val o = t.puntos[i / 2]
+                if (i % 2 == 0) (o.x * w - x0) / zw else (o.y * h - y0) / zh
             }
+            // Un poco más allá de lo pintado: el borde del objeto siempre se escapa.
+            val radio = t.grosor * w / 2 * k + 1.5f
+            recorrer(puntos, gw, gh, radio) { x, y -> sello(marca, gw, gh, x, y, radio) }
+            if (t.lleno) rellenar(FloatArray(puntos.size) { puntos[it] * if (it % 2 == 0) gw else gh }, gw, gh)
+                .forEachIndexed { i, v -> marca[i] = max(marca[i], v) }
         }
-        return b
+        val hueco = BooleanArray(gw * gh) { marca[it] > .3f }
+        val cuantos = hueco.count { it }
+        if (cuantos == 0 || cuantos > gw * gh * .72f) return null
+        val (dx, dy) = Relleno.buscar(p, gw, gh, hueco) ?: return null
+        return Borrado(x0 / w, y0 / h, (x0 + zw) / w, (y0 + zh) / h, gw, gh, hueco, dx, dy)
+    }
+
+    private fun rellenar(b: Bitmap, z: Borrado) {
+        val x0 = (z.x0 * b.width).roundToInt().coerceIn(0, b.width - 1)
+        val y0 = (z.y0 * b.height).roundToInt().coerceIn(0, b.height - 1)
+        val w = (z.x1 * b.width).roundToInt().coerceIn(x0 + 1, b.width) - x0
+        val h = (z.y1 * b.height).roundToInt().coerceIn(y0 + 1, b.height) - y0
+        val p = IntArray(w * h)
+        b.getPixels(p, 0, w, x0, y0, w, h)
+        Relleno.aplicar(p, w, h, z)
+        b.setPixels(p, 0, w, x0, y0, w, h)
+    }
+
+    private fun curar(b: Bitmap, r: Retoque) {
+        val w = b.width.toFloat()
+        val radio = max(2, (r.radio * w).roundToInt())
+        val dx = (r.dx * w).roundToInt()
+        val dy = (r.dy * w).roundToInt()
+        val cx = (r.x * w).roundToInt()
+        val cy = (r.y * b.height).roundToInt()
+        val m = (radio * 1.5f).toInt() + 2
+        val x0 = max(0, min(cx, cx + dx) - m)
+        val y0 = max(0, min(cy, cy + dy) - m)
+        val aw = min(b.width, max(cx, cx + dx) + m) - x0
+        val ah = min(b.height, max(cy, cy + dy) + m) - y0
+        if (aw <= 0 || ah <= 0) return
+        val p = IntArray(aw * ah)
+        b.getPixels(p, 0, aw, x0, y0, aw, ah)
+        Revelado.tapar(p, aw, ah, cx - x0, cy - y0, radio, dx, dy)
+        b.setPixels(p, 0, aw, x0, y0, aw, ah)
+    }
+
+    private suspend fun embellecer(b: Bitmap, e: Edicion) {
+        val guardadas = bellezas?.takeIf { it.first == e.arreglos }?.second
+        val nuevas = HashMap<Cara, Belleza>()
+        for (c in e.caras) {
+            val z = Belleza.zona(c)
+            val x0 = (z.x0 * b.width).toInt()
+            val y0 = (z.y0 * b.height).toInt()
+            val w = (z.x1 * b.width).toInt() - x0
+            val h = (z.y1 * b.height).toInt() - y0
+            if (w < 24 || h < 24) continue
+            val p = IntArray(w * h)
+            b.getPixels(p, 0, w, x0, y0, w, h)
+            val exacta = Marco01(x0 / b.width.toFloat(), y0 / b.height.toFloat(), (x0 + w) / b.width.toFloat(), (y0 + h) / b.height.toFloat())
+            val belleza = guardadas?.get(c) ?: Belleza(c, p, w, h, exacta)
+            nuevas[c] = belleza
+            coroutineScope {
+                (0 until h step 64).map { y -> async(Dispatchers.Default) { belleza.aplicar(p, w, h, y, min(h, y + 64), e.retrato) } }.awaitAll()
+            }
+            b.setPixels(p, 0, w, x0, y0, w, h)
+        }
+        if (recordar) bellezas = e.arreglos to nuevas
+    }
+
+    private suspend fun ponerFondo(b: Bitmap, f: Fondo) {
+        val mascara = f.mascara ?: return
+        if (f.modo == ModoFondo.Foto && f.foto == null) return
+        val fondos = Fondos(plano(b, 400), mascara, f.modo, f.fuerza, f.color)
+        val otra = if (f.modo == ModoFondo.Foto) f.foto?.let { foto ->
+            val o = foto.abrir(b.width * b.height)
+            val s = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888)
+            val k = max(b.width / o.width.toFloat(), b.height / o.height.toFloat())
+            val m = Matrix().apply {
+                setScale(k, k)
+                postTranslate((b.width - o.width * k) / 2, (b.height - o.height * k) / 2)
+            }
+            Canvas(s).drawBitmap(o, m, Paint(Paint.FILTER_BITMAP_FLAG))
+            o.recycle()
+            s
+        } else null
+        if (f.modo == ModoFondo.Sin) b.setHasAlpha(true)
+        val w = b.width
+        val h = b.height
+        porFranjas(b, b, 0) { p, _, _, salida, filas, y ->
+            val detras = otra?.let { o -> IntArray(w * filas).also { o.getPixels(it, 0, w, 0, y, w, filas) } }
+            fondos.franja(p, filas, w, y, h, detras)
+            p.copyInto(salida, 0, 0, w * filas)
+        }
+        otra?.recycle()
+    }
+
+    private fun pixelar(b: Bitmap, tapados: List<Trazo>) {
+        val w = b.width.toFloat()
+        val h = b.height.toFloat()
+        // Cuadros grandes: con pocos cuadros no se puede reconstruir una cara o un número.
+        val lado = max(b.width, b.height) / 36f
+        val chica = Bitmap.createScaledBitmap(
+            b, max(1, (w / lado).roundToInt()), max(1, (h / lado).roundToInt()), true,
+        )
+        val sombra = BitmapShader(chica, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        sombra.setLocalMatrix(Matrix().apply { setScale(w / chica.width, h / chica.height) })
+        val c = Canvas(b)
+        for (t in tapados) {
+            val pincel = pincel(t.grosor * w).apply {
+                shader = sombra
+                isFilterBitmap = false
+            }
+            c.drawPath(camino(t.puntos) { Offset(it.x * w, it.y * h) }, pincel)
+        }
     }
 
     private fun pincel(grosor: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -234,9 +404,31 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
             val h = b.height
             val salida = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val curva = Revelado.curva(a)
-            val margen = if (a.nitidez > 0) Revelado.radioNitidez(w, h) else 0
+            porFranjas(b, salida, if (a.nitidez > 0) Revelado.radioNitidez(w, h) else 0) { p, alto, arriba, s, n, y ->
+                Revelado.franja(p, alto, arriba, s, n, w, y, h, a, tinte, fuerza, curva)
+            }
+            return salida
+        }
+
+        private suspend fun acabar(b: Bitmap, e: Efectos, c: Colores): Bitmap {
+            val w = b.width
+            val h = b.height
+            val salida = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val a = Acabado(plano(b, 400), e, c)
+            porFranjas(b, salida, a.margen(w, h)) { p, alto, arriba, s, n, y -> a.franja(p, alto, arriba, s, n, w, y, h) }
+            return salida
+        }
+
+        /**
+         * Procesa por franjas y en paralelo, para no necesitar la foto entera en la memoria de la app. [hacer] recibe las
+         * filas de entrada, cuántas son, cuántas sobran arriba, la salida, cuántas filas escribir y desde cuál.
+         */
+        private suspend fun porFranjas(
+            de: Bitmap, a: Bitmap, margen: Int, hacer: (IntArray, Int, Int, IntArray, Int, Int) -> Unit,
+        ) {
+            val w = de.width
+            val h = de.height
             val nucleos = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
-            // Por franjas, para no necesitar la foto entera en la memoria de la app.
             val filas = (1_000_000 / w).coerceIn(32, 512)
             (0 until h step filas).chunked(nucleos).forEach { tanda ->
                 coroutineScope {
@@ -246,15 +438,31 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
                             val desde = max(0, y - margen)
                             val alto = min(h, y + n + margen) - desde
                             val entrada = IntArray(w * alto)
-                            b.getPixels(entrada, 0, w, 0, desde, w, alto)
+                            de.getPixels(entrada, 0, w, 0, desde, w, alto)
                             val s = IntArray(w * n)
-                            Revelado.franja(entrada, alto, y - desde, s, n, w, y, h, a, tinte, fuerza, curva)
+                            hacer(entrada, alto, y - desde, s, n, y)
                             Pair(y, s)
                         }
                     }.awaitAll()
-                }.forEach { (y, s) -> salida.setPixels(s, 0, w, 0, y, w, s.size / w) }
+                }.forEach { (y, s) -> a.setPixels(s, 0, w, 0, y, w, s.size / w) }
             }
-            return salida
+        }
+
+        /** Reduce a la mitad varias veces: de un solo salto se pierden puntos y aparecen dientes. */
+        fun achicar(b: Bitmap, lado: Int): Bitmap {
+            var s = b
+            while (max(s.width, s.height) > lado * 2) {
+                s = Bitmap.createScaledBitmap(s, max(1, s.width / 2), max(1, s.height / 2), true)
+            }
+            val k = lado / max(s.width, s.height).toFloat()
+            return if (k >= 1f) s else Bitmap.createScaledBitmap(s, max(1, (s.width * k).toInt()), max(1, (s.height * k).toInt()), true)
+        }
+
+        fun plano(b: Bitmap, lado: Int): Plano {
+            val s = achicar(b, lado)
+            val p = IntArray(s.width * s.height)
+            s.getPixels(p, 0, s.width, 0, 0, s.width, s.height)
+            return Plano.de(p, s.width, s.height)
         }
 
         fun abrir(c: Context, uri: Uri, maxPixeles: Int): Bitmap =
@@ -273,17 +481,18 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
                 Taller(abrir(c, m.uri, 6_000_000), recordar = false).aplicar(e)
             }
             withContext(Dispatchers.IO) {
-                escribir(c, m.nombre.substringBeforeLast('.') + MARCA, m.carpeta, m.momento, lista, m)
+                escribir(c, m.nombre.substringBeforeLast('.') + MARCA, m.carpeta, m.momento, lista, m, e.transparente)
             }
         }
 
         /** [nombre] sin extensión. [de] es la foto de la que se copian fecha y cámara, si la hay. */
-        fun escribir(c: Context, nombre: String, lugar: String, momento: Long, b: Bitmap, de: Medio?): Uri {
+        fun escribir(c: Context, nombre: String, lugar: String, momento: Long, b: Bitmap, de: Medio?, transparente: Boolean = false): Uri {
+            // JPG no sabe guardar partes transparentes.
             val r = c.contentResolver
             val carpeta = lugar.takeIf { it.startsWith("DCIM/") || it.startsWith("Pictures/") }
             val valores = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, "$nombre.jpg")
-                put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "$nombre.${if (transparente) "png" else "jpg"}")
+                put(MediaStore.MediaColumns.MIME_TYPE, if (transparente) "image/png" else "image/jpeg")
                 put(MediaStore.MediaColumns.RELATIVE_PATH, carpeta ?: "Pictures/Iris/")
                 put(MediaStore.MediaColumns.DATE_TAKEN, momento)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
@@ -293,7 +502,7 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
             ) { "No pude crear el archivo" }
             try {
                 checkNotNull(r.openOutputStream(uri)) { "No pude crear el archivo" }
-                    .use { check(b.compress(Bitmap.CompressFormat.JPEG, 95, it)) { "No pude guardar la foto" } }
+                    .use { check(b.compress(if (transparente) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 95, it)) { "No pude guardar la foto" } }
                 copiarDatos(c, de, momento, uri)
                 val listo = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                 check(r.update(uri, listo, null, null) == 1) { "No pude guardar la foto" }

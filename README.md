@@ -5,6 +5,10 @@ App personal para liberar espacio en un teléfono Android (11 o superior).
 - Copias exactas: compara el contenido completo de los archivos y siempre deja una.
 - Parecidas: agrupa fotos casi iguales y sugiere la de mejor resolución.
 - Editar fotos: mejora automática, filtros, ajustes, recorte, quitar manchas, tapar datos, texto y dibujo. Siempre guarda una copia.
+- Borrar objetos: se pintan o se encierran, y la app rellena con lo que hay alrededor.
+- Retrato: piel, ojeras, luz en la cara, ojos, dientes y labios, sin cambiar las facciones.
+- Fondo: desenfocar, blanco y negro, color, otra foto o transparente (PNG), con pincel para corregir el contorno.
+- Efectos, color por color, 23 filtros y estilos propios para repetir en otras fotos.
 - Crear: collage, fotos a PDF, recortar videos y sacar una foto de un video.
 - Carpeta privada: fotos cifradas que se abren con huella. Al desinstalar la app se pierden, salvo que hagas la copia con contraseña y la guardes fuera del teléfono.
 - Limpieza guiada, widget y accesos directos.
@@ -24,7 +28,7 @@ App personal para liberar espacio en un teléfono Android (11 o superior).
 - Batería y datos: datos móviles, Wi-Fi, tiempo en pantalla y en segundo plano de cada app (no es el porcentaje de batería).
 - Papelera: restaurar, borrar algunas o vaciar todo de una vez.
 
-No pide permiso de internet, así que las fotos no salen del teléfono.
+No pide permiso de internet, así que las fotos no salen del teléfono. Los modelos que reconocen caras y personas (Google ML Kit) van dentro del APK.
 
 ## Instalar
 
