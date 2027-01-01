@@ -1084,7 +1084,10 @@ private fun PanelFiltros(h: Historia, t: Taller) {
                 }
             }
     }
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val fila = rememberLazyListState()
+    // El estilo recién guardado queda de primero: la lista vuelve al comienzo para mostrarlo.
+    LaunchedEffect(estilos) { if (puesto != null) fila.animateScrollToItem(0) }
+    LazyRow(state = fila, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(estilos, key = { "mio " + it.nombre }) { s ->
             Muestra(s.nombre, s == puesto, miniaturas[s]) { h.cambiar(s.poner(h.actual)) }
         }
