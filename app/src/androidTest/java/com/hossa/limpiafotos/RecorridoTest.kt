@@ -1082,7 +1082,9 @@ frescos()
             frescos()
             val o = d.findObjects(By.text(n)).maxByOrNull { it.visibleBounds.centerY() }
             val y = d.displayHeight * 92 / 100
-            if (o != null && o.visibleBounds.centerY() > d.displayHeight * 8 / 10) {
+            // Uno cortado en el borde no recibe el toque.
+            val entero = o != null && o.visibleBounds.centerX() in d.displayWidth / 10..d.displayWidth * 9 / 10
+            if (o != null && entero && o.visibleBounds.centerY() > d.displayHeight * 8 / 10) {
                 o.click()
                 Thread.sleep(900)
                 return
