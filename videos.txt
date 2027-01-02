@@ -1,0 +1,9 @@
+Row: 0 _display_name=VID-1-WA.mp4, _size=506773, width=640, height=360, duration=4033, datetaken=NULL
+Row: 1 _display_name=Video 2027-01-02 03.29.mp4, _size=2025238, width=1920, height=1080, duration=6000, datetaken=1798860594000
+Row: 2 _display_name=Video 2027-01-02 03.30.mp4, _size=1847503, width=1080, height=1080, duration=6300, datetaken=1798860605000
+Row: 3 _display_name=Video 2027-01-02 03.30 (1).mp4, _size=3510066, width=1920, height=1080, duration=6300, datetaken=1798860619000
+Row: 4 _display_name=Video 2027-01-02 03.30 (2).mp4, _size=463873, width=1080, height=1080, duration=2000, datetaken=1798860623000
+Row: 5 _display_name=Video 2027-01-02 03.32.mp4, _size=9961913, width=1920, height=1080, duration=9033, datetaken=1798860766000
+Row: 6 _display_name=viaje_recortado.mp4, _size=8236131, width=1920, height=1080, duration=5434, datetaken=1798860483000
+Row: 7 _display_name=viaje_720p.mp4, _size=4103925, width=1280, height=720, duration=8034, datetaken=1798860483000
+Row: 8 _display_name=vertical_720p.mp4, _size=3025785, width=1280, height=720, duration=6000, datetaken=1798860232000

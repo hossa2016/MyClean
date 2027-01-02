@@ -1,0 +1,53 @@
+Performing Streamed Install
+Success
+/home/runner/work/MyClean/MyClean/pruebas/final.py:41: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  v = sum(m.getdata()) / (32 * 25)
+Guiada vivo
+Bateria vivo
+SinUsar vivo
+WhatsApp vivo
+Mapa vivo
+Recuerdos vivo
+Repetidos vivo
+Collage vivo
+Editar vivo
+Escaner vivo
+cámara 0 81
+01-02 03:41:57.386 10205 10446 W CameraX : Retry init. Start time 1020962 current time 1025538
+01-02 03:41:57.386 10205 10446 W CameraX : androidx.camera.core.impl.CameraValidator$CameraIdListIncorrectException: Expected camera missing from device.
+01-02 03:41:57.386 10205 10446 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(Unknown Source:244)
+01-02 03:41:57.386 10205 10446 W CameraX : 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda1.run(Unknown Source:185)
+01-02 03:41:57.386 10205 10446 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+01-02 03:41:57.386 10205 10446 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+01-02 03:41:57.386 10205 10446 W CameraX : 	at java.lang.Thread.run(Thread.java:1012)
+01-02 03:41:57.386 10205 10446 W CameraX : Caused by: java.lang.IllegalArgumentException: No available camera can be found
+01-02 03:41:57.386 10205 10446 W CameraX : 	at androidx.camera.core.CameraSelector.select(Unknown Source:89)
+01-02 03:41:57.386 10205 10446 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(Unknown Source:189)
+01-02 03:41:57.386 10205 10446 W CameraX : 	... 4 more
+01-02 03:41:57.891 10205 10446 W CameraValidator: 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda1.run(Unknown Source:185)
+01-02 03:41:57.892 10205 10446 W CameraX : Retry init. Start time 1020962 current time 1026044
+01-02 03:41:57.892 10205 10446 W CameraX : androidx.camera.core.impl.CameraValidator$CameraIdListIncorrectException: Expected camera missing from device.
+01-02 03:41:57.892 10205 10446 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(Unknown Source:244)
+01-02 03:41:57.892 10205 10446 W CameraX : 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda1.run(Unknown Source:185)
+01-02 03:41:57.892 10205 10446 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+01-02 03:41:57.892 10205 10446 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+01-02 03:41:57.892 10205 10446 W CameraX : 	at java.lang.Thread.run(Thread.java:1012)
+01-02 03:41:57.892 10205 10446 W CameraX : Caused by: java.lang.IllegalArgumentException: No available camera can be found
+01-02 03:41:57.892 10205 10446 W CameraX : 	at androidx.camera.core.CameraSelector.select(Unknown Source:89)
+01-02 03:41:57.892 10205 10446 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(Unknown Source:189)
+01-02 03:41:57.892 10205 10446 W CameraX : 	... 4 more
+01-02 03:41:58.397 10205 10446 W CameraValidator: 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda1.run(Unknown Source:185)
+01-02 03:41:58.397 10205 10446 E CameraX : The device might underreport the amount of the cameras. Finish the initialize task since we are already reaching the maximum number of retries.
+
+tocar Abrir ok
+carpeta privada tras actualizar: ['1 guardada']
+tocar Ahorra más ok
+videos ['viaje_recortado.mp4', 'viaje_recortado.mp4', '8.2 MB → ~2.8 MB', 'Video 2027-01-02 03.32.mp4', 'Video 2027-01-02 03.32.mp4', '10.0 MB → ~4.7 MB']
+tocar Comprimir 1 ok
+servicio fuera de la app: True
+terminó: True
+tocar Seguir ok
+tocar Crear PDF ok
+pdf: True
+en el cajón: ['Iris']
+run-as: package not debuggable: com.hossa.limpiafotos
