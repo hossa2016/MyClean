@@ -328,7 +328,7 @@ frescos()
             Thread.sleep(1200)
             foto("73_filtro")
             herramienta("Ajustar")
-            d.findObject(By.desc("Contraste")).click()
+            boton("Contraste")
             foto("74_ajustar")
             val w = d.displayWidth
             val h = d.displayHeight
@@ -929,14 +929,15 @@ frescos()
         exigir("se pueden quitar fotos después", d.wait(Until.hasObject(By.text("Fotos (3)")), 4000))
         bajar("Elegir canción")
         tocar("Elegir canción")
-        val abierta = d.wait(Until.findObject(By.textContains("cancion")), 12000)
+        val abierta = d.wait(Until.findObject(By.textContains("cancion")), 5000)
         foto("V3_selector")
         if (abierta == null) {
-            // El selector puede abrir en otra carpeta: se busca por nombre.
-            d.findObject(By.descContains("Search"))?.click()
-            Thread.sleep(1500)
-            d.executeShellCommand("input text cancion")
-            d.executeShellCommand("input keyevent 66")
+            // «Recientes» está vacío: se entra a Descargas por el menú, como haría una persona.
+            boton("Show roots")
+            Thread.sleep(1000)
+            tocar("Downloads")
+            Thread.sleep(2000)
+            foto("V3b_descargas")
         }
         d.wait(Until.findObject(By.textContains("cancion")), 8000)?.click()
         exigir("trae la canción", d.wait(Until.hasObject(By.textStartsWith("cancion · 0:09")), 15000))
