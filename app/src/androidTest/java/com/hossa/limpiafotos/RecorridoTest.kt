@@ -1115,6 +1115,8 @@ frescos()
         tocar("El fondo")
         exigir("y el fondo queda como otra", d.wait(Until.hasObject(By.text("Zona 2")), 30000))
         Thread.sleep(1500)
+        subir("Luz")
+        Thread.sleep(1000)
         foto("Z4_fondo")
         // Borrador: lo que se recuperaría si Android cerrara la app ahora.
         Thread.sleep(2500)

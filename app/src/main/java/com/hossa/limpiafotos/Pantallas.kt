@@ -963,8 +963,9 @@ private fun Deslizar(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
             BotonIcono(Iconos.deshacer, "Deshacer", { modelo.deshacer() }, enabled = modelo.historial.isNotEmpty())
         },
         abajo = {
-            Column {
-                if (mudanzas.isNotEmpty()) Button(
+            // Una columna vacía cuenta como barra y quita el margen de los gestos.
+            if (mudanzas.isEmpty()) BarraBorrar(modelo, p, modelo.medios, ejecutar) else Column {
+                Button(
                     onClick = { ejecutar(p, Accion.Mover) }, enabled = !modelo.preparando,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
                         .then(if (fuera.isEmpty()) Modifier.navigationBarsPadding() else Modifier),
