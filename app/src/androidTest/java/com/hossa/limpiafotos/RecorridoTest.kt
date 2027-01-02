@@ -272,6 +272,10 @@ frescos()
         }
         paso("video motor") { motorVideo() }
         paso("video pantalla") { pantallaVideo() }
+        enModelo {
+            SinGuardar.que = null
+            it.pantalla = Pantalla.Inicio
+        }
         paso("cortar") {
             ir(Pantalla.Cortar)
             for (intento in 1..5) try {
@@ -923,6 +927,7 @@ frescos()
         boton("Mover después la foto 1")
         boton("Quitar del video la foto 2")
         exigir("se pueden quitar fotos después", d.wait(Until.hasObject(By.text("Fotos (3)")), 4000))
+        bajar("Elegir canción")
         tocar("Elegir canción")
         val abierta = d.wait(Until.findObject(By.textContains("cancion")), 12000)
         foto("V3_selector")
@@ -935,6 +940,7 @@ frescos()
         }
         d.wait(Until.findObject(By.textContains("cancion")), 8000)?.click()
         exigir("trae la canción", d.wait(Until.hasObject(By.textStartsWith("cancion · 0:09")), 15000))
+        bajar("Como la canción")
         tocar("Como la canción")
         Thread.sleep(800)
         foto("V4_cancion")
@@ -944,11 +950,9 @@ frescos()
         Thread.sleep(1200)
         tocar("Seguir")
         exigir("conserva la canción al cambiar fotos", d.wait(Until.hasObject(By.textStartsWith("Crear video · 0:09")), 6000))
-        val w = d.displayWidth
-        val h = d.displayHeight
-        repeat(3) { d.swipe(w / 2, h * 80 / 100, w / 2, h * 58 / 100, 15) }
+        bajar("Acercamiento lento")
         foto("V5_opciones")
-        repeat(2) { d.swipe(w / 2, h * 80 / 100, w / 2, h * 58 / 100, 15) }
+        bajar("Opcional, sobre")
         d.wait(Until.findObject(By.clazz("android.widget.EditText")), 4000).text = "Paseo a Guatapé"
         Thread.sleep(800)
         foto("V6_titulo")
@@ -981,10 +985,19 @@ frescos()
         val lista = d.executeShellCommand("ls /sdcard/Movies/Iris/").lines().filter { it.startsWith("Video") }
         anotar("  en Movies/Iris: $lista")
         exigir("quedó en Movies/Iris", lista.isNotEmpty())
-        enModelo {
-            SinGuardar.que = null
-            it.pantalla = Pantalla.Inicio
+    }
+
+    /** Baja por las opciones del video hasta que se vea ese texto, por encima del botón de crear. */
+    private fun bajar(t: String) {
+        val h = d.displayHeight
+        for (i in 0..11) {
+            frescos()
+            val o = d.findObject(By.textStartsWith(t))
+            if (o != null && o.visibleBounds.centerY() < h * 84 / 100) return
+            d.swipe(d.displayWidth / 2, h * 82 / 100, d.displayWidth / 2, h * 66 / 100, 20)
+            Thread.sleep(400)
         }
+        fallos += "no bajé hasta «$t»"
     }
 
     /** Corre la barra de herramientas hasta que aparezca la que se busca. */
