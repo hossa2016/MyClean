@@ -15,7 +15,7 @@ App personal para liberar espacio en un teléfono Android (11 o superior).
 - Achicar fotos: copias más livianas; el original se queda hasta que tú lo quites.
 - Crear: collage, fotos a PDF, fotos a video, recortar videos y sacar una foto de un video.
 - Fotos a video: de 2 a 50 fotos en MP4 de 1080p (vertical, cuadrado u horizontal), con movimiento, paso suave, título y una canción del teléfono. Se guarda en Movies/Iris.
-- Carpeta privada: fotos cifradas que se abren con huella. Al desinstalar la app se pierden, salvo que hagas la copia con contraseña y la guardes fuera del teléfono.
+- Carpeta privada: fotos cifradas que se abren con huella. Al desinstalar la app o borrar sus datos se pierden, salvo que hagas la copia con contraseña, la guardes fuera del teléfono y se lo confirmes a la app.
 - Limpieza guiada, widget y accesos directos.
 - Escáner: códigos QR, mostrando a qué sitio llevan antes de abrirlos, y documentos a PDF.
 - Compartir hacia Iris: desde otra app, para editar, leer un QR, hacer un PDF, un collage o esconder.
@@ -38,4 +38,6 @@ No pide permiso de internet, así que las fotos no salen del teléfono. Los mode
 ## Instalar
 
 Cada cambio en `main` compila el APK. Descárgalo desde **Releases → Iris, última versión**
-e instálalo encima del anterior.
+e instálalo encima del anterior. No desinstales la app para actualizarla: se perdería la carpeta privada.
+
+Cada versión queda además en su propio Release (`v3.2.0`, por ejemplo), con el SHA-256 del APK.
