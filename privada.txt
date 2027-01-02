@@ -1,0 +1,140 @@
+QR normal: true
+QR al revés: true
+hoja: [0.20,0.13, 0.84,0.18, 0.78,0.87, 0.14,0.80] -> 578x828, centro claro true
+TalkBack mueve una esquina (0 % desde la izquierda, 0 % desde arriba -> 2 % desde la izquierda, 0 % desde arriba): true
+escaneo a PDF: true
+copiadas: 2
+contraseña mala rechazada: true
+recuperadas 2 y luego ninguna: true
+video privado se lee: 8023 ms, ubicación +04.6097-074.0817/
+quedan en la carpeta: 0
+ubicación tras esconder y devolver [4.609722, -74.081665]: true
+zip fuera de su carpeta: true
+zip de vuelta: true
+copias marcadas 3; tras quitar la marca y analizar otra vez, ninguna: true
+vuelve a marcarse a mano: true
+«Todas» marca las que sobran: true
+la copia que cambió ya no está marcada: true
+y salió de su grupo: true
+la guía no marca nada sola: true
+pero deja marcarlas todas: true
+volver con el gesto quita esas marcas: true
+y la guía queda en el principio: true
+  video de 6000 ms hecho en 14728 ms; aviso: null; fotos abiertas a la vez: 2
+crea el video: true
+dura 6 s (dio 6000 ms): true
+trae imagen y sonido: true
+mide 1080x1920 (dio 1080x1920): true
+la vertical llena el cuadro, al derecho: true
+la horizontal sale entera: true
+con la misma foto borrosa detrás: true
+respeta el giro de la cámara: true
+el paso es un fundido, no un corte: true
+  volumen por décima: 0.33 0.34 0.35 0.35 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.35 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.34 0.35 0.34 0.34 0.34 0.32 0.30 0.29 0.27 0.25 0.23 0.22 0.20 0.18 0.17 0.15 0.13 0.11 0.10 0.08 0.06 0.05 0.03
+el sonido dura lo del video (59 décimas): true
+la canción corta se repite sin huecos y desde donde se eligió: true
+baja al final: true
+no abre más de dos fotos a la vez: true
+las originales no cambiaron: true
+  video de 6300 ms hecho en 9290 ms; aviso: null; fotos abiertas a la vez: 2
+  Cuadrado: 6300 ms, 1080x1080
+Cuadrado 1:1: dura lo que queda de la canción: true
+  video de 6300 ms hecho en 14502 ms; aviso: null; fotos abiertas a la vez: 2
+  Horizontal: 6300 ms, 1920x1080
+Horizontal 16:9: dura lo que queda de la canción: true
+  video de 2000 ms hecho en 3432 ms; aviso: null; fotos abiertas a la vez: 2
+sin música también sale: true
+si falta una foto lo dice (No pude abrir la foto 2. Quítala e intenta de nuevo): true
+y no deja nada a medias: true
+cancela a la mitad (iba en 30 %): true
+lo avisa (Cancelado. No quedó ningún archivo): true
+y tampoco deja restos: true
+lo transparente se ve blanco en el video: true
+y en el PDF: true
+  copia de 5200x3900: 5200x3900; aviso: null
+la copia conserva el tamaño o lo avisa: true
+el logo editado sigue transparente: true
+cancelar el recorte a los 300 ms no deja restos: true
+cancelar el recorte a los 900 ms no deja restos: true
+cancelar el recorte a los 1800 ms no deja restos: true
+termina con la pantalla apagada (candado true): true
+y suelta el candado: true
+arrastrar deja la primera de tercera: true
+se pueden quitar fotos después: true
+trae la canción: true
+el botón dice cuánto dura: true
+conserva la canción al cambiar fotos: true
+la vista previa suena: true
+atrás no cancela el video: true
+sigue fuera de la app (de 35 a 49 %, servicio true): true
+lo muestra al volver: true
+  en Movies/Iris: [Video 2027-01-02 05.56 (1).mp4, Video 2027-01-02 05.56.mp4, Video 2027-01-02 05.57 (1).mp4, Video 2027-01-02 05.57.mp4, Video 2027-01-02 05.59.mp4]
+quedó en Movies/Iris: true
+avisa que hay cambios sin guardar: true
+y el editor sigue abierto: true
+encuentra una cara: true
+y también en una foto acostada: true
+separa a la persona: true
+sabe borrar un objeto: true
+motor nuevo: 22738 ms; la copia difiere de la vista 2.7 de 255
+la copia se ve como la vista previa: true
+guarda el estilo: true
+y lo elimina: true
+sin fondo queda en PNG: true
+pintar crea una zona: true
+y el fondo queda como otra: true
+el borrador guarda las zonas: true
+al salir no queda borrador: true
+la copia está en la galería: true
+  fondo: antes 199, después 217; cara: 175, 175
+el fondo se aclaró más que la cara: true
+ofrece seguir con sus pasos: true
+y trae las dos zonas: true
+desde la original: true
+sin cambios sale sin preguntar: true
+ofrece la edición interrumpida: true
+descartar la borra: true
+edita las tres: true
+y quedan tres copias nuevas: true
+  achicada: 733767 -> 237652
+la copia pesa bastante menos: true
+el original se va y la liviana queda: true
+dos esperando: true
+las dos cambian de carpeta: true
+y no quedan pendientes: true
+marcadas en Parecidas: [1000000121]
+tras «Dejar las dos» no queda ninguna marcada: true
+botón comprimir en el árbol: true
+ubicación en viaje_720p.mp4: +4.6097-74.0817/
+ubicación en vertical_720p.mp4: null
+marcada desde la vista grande: [1000000020]
+varias a PDF: true
+el grupo reduce lo que hay por revisar: true
+grupos: [Todas, Capturas · 5, WhatsApp · 8, Enero 2027 · 53, Enero 2026 · 5, Enero 2025 · 1, Enero 2023 · 2, Enero 2022 · 1]
+explica antes de esconder: true
+facturas antes: [factura (1).pdf, factura (2).pdf, factura.pdf]
+facturas después: [factura.pdf]
+queda la del nombre original: true
+sin ubicación gps.jpg: antes true, pesa 197702 de 197768: true
+sin ubicación viaje_foto.jpg: antes false, pesa 145508 de 145508: true
+sin ubicación viaje_recortado.mp4: antes true, pesa 8679819 de 8679819: true
+sin ubicación viaje_720p.mp4: antes true, pesa 4496235 de 4496235: true
+nota la ubicación del video pegado: true
+y la quita: true
+rechaza rutas y archivos propios: true
+reconoce la de la galería una sola vez: true
+abre una que no conoce: true
+PDF de lo compartido: true
+vuelve a lo compartido: Recibido
+no está comparando otra vez: true
+capturas: 5; sin que Android pregunte: 3
+pregunta la app antes de borrar: true
+al cancelar siguen en la papelera: true
+la papelera quedó vacía, fotos y archivos: true
+tras esconder: true
+antes de salir, cerrada: false
+fuera de la app, cerrada: true a los 827 ms
+cerrada a mitad de abrir: true
+al volver, cerrada: true
+botón Abrir a la vista: true
+tras devolver: true

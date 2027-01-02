@@ -1,0 +1,58 @@
+total 19820
+-rwxrwx--- 1 u0_a190 media_rw  2241104 2027-01-02 05:56 Video 2027-01-02 05.56 (1).mp4
+-rwxrwx--- 1 u0_a190 media_rw  2422058 2027-01-02 05:56 Video 2027-01-02 05.56.mp4
+-rwxrwx--- 1 u0_a190 media_rw   860693 2027-01-02 05:57 Video 2027-01-02 05.57 (1).mp4
+-rwxrwx--- 1 u0_a190 media_rw  3903668 2027-01-02 05:57 Video 2027-01-02 05.57.mp4
+-rwxrwx--- 1 u0_a190 media_rw 10833460 2027-01-02 05:59 Video 2027-01-02 05.59.mp4
++ for f in salida/Video*.mp4
++ echo '== salida/Video 2027-01-02 05.56 (1).mp4'
+== salida/Video 2027-01-02 05.56 (1).mp4
++ ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,nb_frames,duration:stream_side_data=rotation:format=duration,size -of compact 'salida/Video 2027-01-02 05.56 (1).mp4'
+stream|codec_name=aac|codec_type=audio|duration=6.256304|nb_frames=271
+stream|codec_name=h264|codec_type=video|width=1080|height=1080|duration=6.300000|nb_frames=189
+format|duration=6.300000|size=2241104
++ ffmpeg -hide_banner -i 'salida/Video 2027-01-02 05.56 (1).mp4' -vn -af volumedetect -f null -
++ grep -E 'mean_volume|max_volume'
+[Parsed_volumedetect_0 @ 0x7f8ddc002000] mean_volume: -10.3 dB
+[Parsed_volumedetect_0 @ 0x7f8ddc002000] max_volume: -6.2 dB
++ for f in salida/Video*.mp4
++ echo '== salida/Video 2027-01-02 05.56.mp4'
+== salida/Video 2027-01-02 05.56.mp4
++ ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,nb_frames,duration:stream_side_data=rotation:format=duration,size -of compact 'salida/Video 2027-01-02 05.56.mp4'
+stream|codec_name=aac|codec_type=audio|duration=5.954490|nb_frames=258
+stream|codec_name=h264|codec_type=video|width=1920|height=1080|duration=6.000000|nb_frames=180|side_datum/display_matrix:rotation=-90
+format|duration=6.000000|size=2422058
++ ffmpeg -hide_banner -i 'salida/Video 2027-01-02 05.56.mp4' -vn -af volumedetect -f null -
++ grep -E 'mean_volume|max_volume'
+[Parsed_volumedetect_0 @ 0x7efc10002000] mean_volume: -10.3 dB
+[Parsed_volumedetect_0 @ 0x7efc10002000] max_volume: -6.2 dB
++ for f in salida/Video*.mp4
++ echo '== salida/Video 2027-01-02 05.57 (1).mp4'
+== salida/Video 2027-01-02 05.57 (1).mp4
++ ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,nb_frames,duration:stream_side_data=rotation:format=duration,size -of compact 'salida/Video 2027-01-02 05.57 (1).mp4'
+stream|codec_name=h264|codec_type=video|width=1080|height=1080|duration=2.000000|nb_frames=60
+format|duration=2.000000|size=860693
++ ffmpeg -hide_banner -i 'salida/Video 2027-01-02 05.57 (1).mp4' -vn -af volumedetect -f null -
++ grep -E 'mean_volume|max_volume'
++ for f in salida/Video*.mp4
++ echo '== salida/Video 2027-01-02 05.57.mp4'
+== salida/Video 2027-01-02 05.57.mp4
++ ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,nb_frames,duration:stream_side_data=rotation:format=duration,size -of compact 'salida/Video 2027-01-02 05.57.mp4'
+stream|codec_name=aac|codec_type=audio|duration=6.256304|nb_frames=271
+stream|codec_name=h264|codec_type=video|width=1920|height=1080|duration=6.300000|nb_frames=189
+format|duration=6.300000|size=3903668
++ ffmpeg -hide_banner -i 'salida/Video 2027-01-02 05.57.mp4' -vn -af volumedetect -f null -
++ grep -E 'mean_volume|max_volume'
+[Parsed_volumedetect_0 @ 0x7f84f8002000] mean_volume: -10.3 dB
+[Parsed_volumedetect_0 @ 0x7f84f8002000] max_volume: -6.2 dB
++ for f in salida/Video*.mp4
++ echo '== salida/Video 2027-01-02 05.59.mp4'
+== salida/Video 2027-01-02 05.59.mp4
++ ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,nb_frames,duration:stream_side_data=rotation:format=duration,size -of compact 'salida/Video 2027-01-02 05.59.mp4'
+stream|codec_name=aac|codec_type=audio|duration=8.949796|nb_frames=387
+stream|codec_name=h264|codec_type=video|width=1920|height=1080|duration=9.033333|nb_frames=271|side_datum/display_matrix:rotation=-90
+format|duration=9.033333|size=10833460
++ ffmpeg -hide_banner -i 'salida/Video 2027-01-02 05.59.mp4' -vn -af volumedetect -f null -
++ grep -E 'mean_volume|max_volume'
+[Parsed_volumedetect_0 @ 0x7f3de4002000] mean_volume: -4.1 dB
+[Parsed_volumedetect_0 @ 0x7f3de4002000] max_volume: -0.4 dB

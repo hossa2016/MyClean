@@ -1,0 +1,26 @@
+01-02 05:58:03.847   520   565 E ActivityTaskManager: setVisibility=true while transition is not collecting or finishing ActivityRecord{ba16c03 u0 com.hossa.limpiafotos/.MainActivity t8} caller=com.android.server.wm.ActivityRecord.setVisibility:5287 com.android.server.wm.TaskFragment.resumeTopActivity:1393 com.android.server.wm.Task.resumeTopActivityInnerLocked:5044 com.android.server.wm.Task.resumeTopActivityUncheckedLocked:4974 com.android.server.wm.Task.resumeTopActivityUncheckedLocked:5025 com.android.server.wm.RootWindowContainer.lambda$applySleepTokens$20:2428 com.android.server.wm.RootWindowContainer.$r8$lambda$9xL80GDJRExKql35hTmQVg_ieD8:0 com.android.server.wm.RootWindowContainer$$ExternalSyntheticLambda10.accept:0 
+01-02 05:58:04.016   520   520 E NearbyManager: Cannot stop scan with this callback because it is never registered.
+01-02 05:58:05.166  5370  5592 E bwfc    : Phenotype API error. Event # edax@77361f82, EventCode: 5 [CONTEXT service_id=51 ]
+01-02 05:58:05.166  5370  5592 E bwfc    : bwdx: 29501: Stale snapshot for com.google.android.gms.trustagent.activeunlock.primary#com.google.android.gms(change count changed - expected 3  but was 0)
+01-02 05:58:05.166  5370  5592 E bwfc    : 	at bwfg.b(:com.google.android.gms@231818047@23.18.18 (190800-535401451):16)
+01-02 05:58:05.166  5370  5592 E bwfc    : 	at bwff.g(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+01-02 05:58:05.166  5370  5592 E bwfc    : 	at bwfc.e(:com.google.android.gms@231818047@23.18.18 (190800-535401451):4)
+01-02 05:58:05.166  5370  5592 E bwfc    : 	at bwfc.f(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)
+01-02 05:58:05.166  5370  5592 E bwfc    : 	at avsy.eo(:com.google.android.gms@231818047@23.18.18 (190800-535401451):1)
+01-02 05:58:05.166  5370  5592 E bwfc    : 	at avtf.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):14)
+01-02 05:58:05.166  5370  5592 E bwfc    : 	at dfhf.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)
+01-02 05:58:05.166  5370  5592 E bwfc    : 	at aced.c(:com.google.android.gms@231818047@23.18.18 (190800-535401451):6)
+01-02 05:58:05.166  5370  5592 E bwfc    : 	at aced.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):8)
+01-02 05:58:05.166  5370  5592 E bwfc    : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+01-02 05:58:05.166  5370  5592 E bwfc    : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+01-02 05:58:05.166  5370  5592 E bwfc    : 	at acjn.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+01-02 05:58:05.166  5370  5592 E bwfc    : 	at java.lang.Thread.run(Thread.java:1012)
+01-02 05:58:05.168  5370  5589 E bwfc    : Phenotype API error. Event # edax@9ea4c3e0, EventCode: 5 [CONTEXT service_id=51 ]
+01-02 05:58:05.168  5370  5589 E bwfc    : bwdx: 29501: Stale snapshot for com.google.android.gms.trustlet_onbody(change count changed - expected 1  but was 0)
+01-02 05:58:05.168  5370  5589 E bwfc    : 	at bwfg.b(:com.google.android.gms@231818047@23.18.18 (190800-535401451):16)
+01-02 05:58:05.168  5370  5589 E bwfc    : 	at bwff.g(:com.google.android.gms@231818047@23.18.18 (190800-535401451):0)
+01-02 05:58:05.168  5370  5589 E bwfc    : 	at bwfc.e(:com.google.android.gms@231818047@23.18.18 (190800-535401451):4)
+01-02 05:58:05.168  5370  5589 E bwfc    : 	at bwfc.f(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)
+01-02 05:58:05.168  5370  5589 E bwfc    : 	at avsy.eo(:com.google.android.gms@231818047@23.18.18 (190800-535401451):1)
+01-02 05:58:05.168  5370  5589 E bwfc    : 	at avtf.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):14)
+01-02 05:58:05.168  5370  5589 E bwfc    : 	at dfhf.run(:com.google.android.gms@231818047@23.18.18 (190800-535401451):2)

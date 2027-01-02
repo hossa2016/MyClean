@@ -1,0 +1,53 @@
+Performing Streamed Install
+Success
+/home/runner/work/MyClean/MyClean/pruebas/final.py:41: DeprecationWarning: Image.Image.getdata is deprecated and will be removed in Pillow 14 (2027-10-15). Use get_flattened_data instead.
+  v = sum(m.getdata()) / (32 * 25)
+Guiada vivo
+Bateria vivo
+SinUsar vivo
+WhatsApp vivo
+Mapa vivo
+Recuerdos vivo
+Repetidos vivo
+Collage vivo
+Editar vivo
+Escaner vivo
+cámara 0 80
+01-02 06:10:32.776 10296 10537 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+01-02 06:10:32.776 10296 10537 W CameraX : 	at androidx.camera.core.Preview$$ExternalSyntheticLambda2.run(r8-map-id-7cd74a7d032defaa2bb80af4e3ffa587eaa4c5aabb8ef3a18d8131b86bfb4980:500)
+01-02 06:10:32.776 10296 10537 W CameraX : 	at java.lang.Thread.run(Thread.java:1012)
+01-02 06:10:32.776 10296 10537 W CameraX : Caused by: java.lang.IllegalArgumentException: No available camera can be found. Cams:1 Id:10  Lens:1 PhyId:null  LensCategory:null  Filters:1 Id:Identifier{value=java.lang.Object@5be8c44} LensFilter:0
+01-02 06:10:32.776 10296 10537 W CameraX : 	at androidx.camera.core.CameraSelector.select(r8-map-id-7cd74a7d032defaa2bb80af4e3ffa587eaa4c5aabb8ef3a18d8131b86bfb4980:275)
+01-02 06:10:32.776 10296 10537 W CameraX : 	at androidx.media3.common.FlagSet$Builder.validateOnFirstInit(r8-map-id-7cd74a7d032defaa2bb80af4e3ffa587eaa4c5aabb8ef3a18d8131b86bfb4980:100)
+01-02 06:10:32.776 10296 10537 W CameraX : 	... 8 more
+01-02 06:10:33.301 10296 10537 W CameraValidator: 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda3.run(r8-map-id-7cd74a7d032defaa2bb80af4e3ffa587eaa4c5aabb8ef3a18d8131b86bfb4980:298)
+01-02 06:10:33.302 10296 10537 W CameraX : Retry init. Start time 1147763 current time 1153031
+01-02 06:10:33.302 10296 10537 W CameraX : androidx.camera.core.impl.CameraValidator$CameraIdListIncorrectException: Expected camera missing from device.
+01-02 06:10:33.302 10296 10537 W CameraX : 	at androidx.media3.common.FlagSet$Builder.validateOnFirstInit(r8-map-id-7cd74a7d032defaa2bb80af4e3ffa587eaa4c5aabb8ef3a18d8131b86bfb4980:130)
+01-02 06:10:33.302 10296 10537 W CameraX : 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda3.run(r8-map-id-7cd74a7d032defaa2bb80af4e3ffa587eaa4c5aabb8ef3a18d8131b86bfb4980:298)
+01-02 06:10:33.302 10296 10537 W CameraX : 	at java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:487)
+01-02 06:10:33.302 10296 10537 W CameraX : 	at java.util.concurrent.FutureTask.run(FutureTask.java:264)
+01-02 06:10:33.302 10296 10537 W CameraX : 	at java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask.run(ScheduledThreadPoolExecutor.java:307)
+01-02 06:10:33.302 10296 10537 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+01-02 06:10:33.302 10296 10537 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+01-02 06:10:33.302 10296 10537 W CameraX : 	at androidx.camera.core.Preview$$ExternalSyntheticLambda2.run(r8-map-id-7cd74a7d032defaa2bb80af4e3ffa587eaa4c5aabb8ef3a18d8131b86bfb4980:500)
+01-02 06:10:33.302 10296 10537 W CameraX : 	at java.lang.Thread.run(Thread.java:1012)
+01-02 06:10:33.302 10296 10537 W CameraX : Caused by: java.lang.IllegalArgumentException: No available camera can be found. Cams:1 Id:10  Lens:1 PhyId:null  LensCategory:null  Filters:1 Id:Identifier{value=java.lang.Object@5be8c44} LensFilter:0
+01-02 06:10:33.302 10296 10537 W CameraX : 	at androidx.camera.core.CameraSelector.select(r8-map-id-7cd74a7d032defaa2bb80af4e3ffa587eaa4c5aabb8ef3a18d8131b86bfb4980:275)
+01-02 06:10:33.302 10296 10537 W CameraX : 	at androidx.media3.common.FlagSet$Builder.validateOnFirstInit(r8-map-id-7cd74a7d032defaa2bb80af4e3ffa587eaa4c5aabb8ef3a18d8131b86bfb4980:100)
+01-02 06:10:33.302 10296 10537 W CameraX : 	... 8 more
+01-02 06:10:33.810 10296 10537 W CameraValidator: 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda3.run(r8-map-id-7cd74a7d032defaa2bb80af4e3ffa587eaa4c5aabb8ef3a18d8131b86bfb4980:298)
+01-02 06:10:33.810 10296 10537 E CameraX : The device might underreport the amount of the cameras. Finish the initialize task since we are already reaching the maximum number of retries.
+
+tocar Abrir ok
+carpeta privada tras actualizar: ['1 guardada']
+tocar Ahorra más ok
+videos ['Video 2027-01-02 05.59.mp4', 'Video 2027-01-02 05.59.mp4', '11 MB → ~4.7 MB', 'viaje_recortado.mp4', 'viaje_recortado.mp4', '8.7 MB → ~2.8 MB']
+tocar Comprimir 1 ok
+servicio fuera de la app: True
+terminó: True
+tocar Seguir ok
+tocar Crear PDF ok
+pdf: True
+en el cajón: ['Iris']
+run-as: package not debuggable: com.hossa.limpiafotos
