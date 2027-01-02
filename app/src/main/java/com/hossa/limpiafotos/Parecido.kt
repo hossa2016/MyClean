@@ -80,6 +80,12 @@ object Parecido {
             abs(a.azul - b.azul) <= MAX_COLOR
     }
 
+    private const val TRAMOS = 5
+    private const val ANCHO_TRAMO = 13
+
+    /** Trece bits de la huella; el último tramo tiene doce. */
+    private fun tramo(bits: Long, t: Int) = (bits ushr (t * ANCHO_TRAMO)).toInt() and ((1 shl ANCHO_TRAMO) - 1)
+
     /**
      * Cada foto se compara con la primera del grupo, no con la última agregada,
      * para que una cadena de cambios pequeños no junte fotos distintas.
@@ -92,23 +98,42 @@ object Parecido {
         val bits = LongArray(n) { orden[it].bits }
         val hora = LongArray(n) { orden[it].momento }
         val usada = BooleanArray(n)
+        // De otro día solo valen 4 bits distintos de 64: partidos en 5 tramos, al menos uno tiene que ser idéntico.
+        // Basta mirar las que comparten un tramo, en vez de todas contra todas.
+        val sigue = Array(TRAMOS) { IntArray(n) }
+        for (t in 0 until TRAMOS) {
+            val ultima = IntArray(1 shl ANCHO_TRAMO) { n }
+            for (i in n - 1 downTo 0) {
+                val k = tramo(bits[i], t)
+                sigue[t][i] = ultima[k]
+                ultima[k] = i
+            }
+        }
         val grupos = mutableListOf<List<Long>>()
         for (i in 0 until n) {
             if (usada[i]) continue
             if (i and 63 == 0 && !seguir()) return grupos
             val x = bits[i]
             val limiteHora = hora[i] + UNA_HORA
-            var grupo: MutableList<Long>? = null
-            for (j in i + 1 until n) {
-                val distintos = java.lang.Long.bitCount(x xor bits[j])
-                if (distintos > MAX_BITS_MISMO_RATO || (distintos > MAX_BITS_OTRO_DIA && hora[j] > limiteHora)) continue
-                if (!usada[j] && seParecen(orden[i], orden[j])) {
-                    usada[j] = true
-                    val g = grupo ?: mutableListOf(orden[i].id).also { grupo = it }
-                    g.add(orden[j].id)
+            val iguales = mutableListOf<Int>()
+            fun mirar(j: Int) {
+                if (usada[j] || !seParecen(orden[i], orden[j])) return
+                usada[j] = true
+                iguales.add(j)
+            }
+            var j = i + 1
+            while (j < n && hora[j] <= limiteHora) {
+                if (java.lang.Long.bitCount(x xor bits[j]) <= MAX_BITS_MISMO_RATO) mirar(j)
+                j++
+            }
+            for (t in 0 until TRAMOS) {
+                var k = sigue[t][i]
+                while (k < n) {
+                    if (java.lang.Long.bitCount(x xor bits[k]) <= MAX_BITS_OTRO_DIA) mirar(k)
+                    k = sigue[t][k]
                 }
             }
-            grupo?.let { grupos.add(it) }
+            if (iguales.isNotEmpty()) grupos.add(listOf(orden[i].id) + iguales.sorted().map { orden[it].id })
         }
         return grupos
     }

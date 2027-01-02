@@ -136,6 +136,11 @@ class RecorridoTest {
             d.wait(Until.hasObject(By.text("Usar página")), 20000)
             Thread.sleep(1500)
             foto("63_esquinas")
+            val antes = esquina()?.stateDescription?.toString()
+            val movida = esquina()?.let { n -> n.actionList.firstOrNull { it.label == "Mover a la derecha" }?.let { n.performAction(it.id) } }
+            Thread.sleep(800)
+            val luego = esquina()?.stateDescription?.toString()
+            exigir("TalkBack mueve una esquina ($antes -> $luego)", movida == true && antes != null && antes != luego)
             tocar("Usar página")
             Thread.sleep(3000)
             frescos()
@@ -1002,6 +1007,19 @@ frescos()
         tocar("Seguir")
         Thread.sleep(3000)
         foto("V2_armar")
+        val puesto = { n: String -> d.findObjects(By.text(n)).minByOrNull { it.visibleBounds.left }!!.visibleCenter }
+        frescos()
+        val hasta = puesto("3")
+        d.findObjects(By.text("1")).minByOrNull { it.visibleBounds.left }!!.drag(hasta, 400)
+        Thread.sleep(1200)
+        foto("V2b_arrastrada")
+        exigir("arrastrar deja la primera de tercera", sale2("Mover antes la foto 3"))
+        // La lista vuelve a mostrar el principio para seguir con los botones.
+        d.swipe(d.displayWidth / 4, hasta.y, d.displayWidth * 9 / 10, hasta.y, 20)
+        Thread.sleep(1000)
+        frescos()
+        d.findObjects(By.text("1")).minByOrNull { it.visibleBounds.left }!!.click()
+        Thread.sleep(600)
         boton("Mover después la foto 1")
         boton("Quitar del video la foto 2")
         exigir("se pueden quitar fotos después", d.wait(Until.hasObject(By.text("Fotos (3)")), 4000))
@@ -1225,24 +1243,39 @@ frescos()
         return false
     }
 
-    /** Corre la barra de herramientas hasta que aparezca la que se busca. */
+    /** Abre el grupo donde está la herramienta y la toca. Todas deben caber sin deslizar. */
     private fun herramienta(n: String) {
-        for (k in 0..13) {
+        for (g in listOf(null, "Básico", "Estilo", "Retocar", "Agregar")) {
+            if (g != null) {
+                frescos()
+                d.findObjects(By.text(g)).maxByOrNull { it.visibleBounds.centerY() }?.click()
+                Thread.sleep(700)
+            }
             frescos()
             val o = d.findObjects(By.text(n)).maxByOrNull { it.visibleBounds.centerY() }
-            val y = d.displayHeight * 92 / 100
-            // Uno cortado en el borde no recibe el toque.
-            val entero = o != null && o.visibleBounds.centerX() in d.displayWidth / 10..d.displayWidth * 9 / 10
-            if (o != null && entero && o.visibleBounds.centerY() > d.displayHeight * 8 / 10) {
+            if (o != null && o.visibleBounds.centerY() > d.displayHeight * 8 / 10) {
                 o.click()
                 Thread.sleep(900)
                 return
             }
-            val de = if (k < 4) 8 else 2
-            d.swipe(d.displayWidth * de / 10, y, d.displayWidth * (10 - de) / 10, y, 25)
-            Thread.sleep(700)
         }
         fallos += "no encontré la herramienta «$n»"
+    }
+
+    private fun sale2(desc: String): Boolean {
+        frescos()
+        return d.wait(Until.hasObject(By.desc(desc)), 4000)
+    }
+
+    /** La esquina como la ve un lector de pantalla. */
+    private fun esquina(): android.view.accessibility.AccessibilityNodeInfo? {
+        frescos()
+        fun buscar(n: android.view.accessibility.AccessibilityNodeInfo?): android.view.accessibility.AccessibilityNodeInfo? {
+            if (n == null || n.contentDescription?.toString() == "Esquina superior izquierda") return n
+            for (i in 0 until n.childCount) buscar(n.getChild(i))?.let { return it }
+            return null
+        }
+        return buscar(InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow)
     }
 
     private fun boton(n: String) {

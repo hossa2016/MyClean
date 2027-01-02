@@ -14,7 +14,7 @@ App personal para liberar espacio en un teléfono Android (11 o superior).
 - Varias fotos: el mismo estilo para 2 a 50, corrigiendo la luz de cada una.
 - Achicar fotos: copias más livianas; el original se queda hasta que tú lo quites.
 - Crear: collage, fotos a PDF, fotos a video, recortar videos y sacar una foto de un video.
-- Fotos a video: de 2 a 50 fotos en MP4 de 1080p (vertical, cuadrado u horizontal), con movimiento, paso suave, título y una canción del teléfono. Se guarda en Movies/Iris.
+- Fotos a video: de 2 a 50 fotos en MP4 de 1080p (vertical, cuadrado u horizontal), con movimiento, paso suave, título y una canción del teléfono. El orden se cambia arrastrando. Se guarda en Movies/Iris.
 - Carpeta privada: fotos cifradas que se abren con huella. Al desinstalar la app o borrar sus datos se pierden, salvo que hagas la copia con contraseña, la guardes fuera del teléfono y se lo confirmes a la app.
 - Limpieza guiada, widget y accesos directos.
 - Escáner: códigos QR, mostrando a qué sitio llevan antes de abrirlos, y documentos a PDF.

@@ -12,13 +12,15 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -56,6 +58,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -63,26 +66,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import java.io.File
+import java.util.UUID
+import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.UUID
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 /** Una canción ya copiada dentro de la app: así sigue disponible aunque se cierre la pantalla. */
 class Cancion(val archivo: File, val nombre: String, val duraMs: Long)
@@ -478,20 +487,90 @@ private fun texto(s: Float): String {
     return if (t == "1") "1 segundo" else "$t segundos"
 }
 
-/** Las fotos en fila; la elegida se puede mover o quitar. */
+/** Las fotos en fila: se arrastran con el dedo sostenido, y la elegida también se mueve o se quita con los botones. */
 @Composable
 private fun OrdenFotos(
     fotos: List<Medio>, cual: Int, elegir: (Int) -> Unit, mover: (Int, Int) -> Unit, quitar: (Int) -> Unit, agregar: () -> Unit,
 ) = Parte("Fotos (${fotos.size})") {
     val fila = rememberLazyListState()
+    val toque = LocalHapticFeedback.current
+    val alMover by rememberUpdatedState(mover)
+    // Mientras se arrastra cambia solo esta lista; el video se entera al soltar.
+    var lista by remember(fotos) { mutableStateOf(fotos) }
+    var lleva by remember(fotos) { mutableStateOf<Long?>(null) }
+    var dedo by remember { mutableFloatStateOf(0f) }
+    var agarre by remember { mutableFloatStateOf(0f) }
+    val elegida = fotos.getOrNull(cual)?.id
+
+    fun acomodar() {
+        val vistas = fila.layoutInfo.visibleItemsInfo
+        val yo = vistas.firstOrNull { it.key == lleva } ?: return
+        // Si la fila todavía no se dibuja con el último cambio, se espera al siguiente aviso.
+        if (lista.getOrNull(yo.index)?.id != lleva) return
+        val centro = (dedo - agarre + yo.size / 2f).toInt()
+        val otra = vistas.firstOrNull { it.key != lleva && centro in it.offset..it.offset + it.size } ?: return
+        // Sin esto la fila se corre para seguir a la primera foto.
+        if (yo.index == fila.firstVisibleItemIndex || otra.index == fila.firstVisibleItemIndex) {
+            fila.requestScrollToItem(fila.firstVisibleItemIndex, fila.firstVisibleItemScrollOffset)
+        }
+        lista = lista.toMutableList().also { it.add(otra.index, it.removeAt(yo.index)) }
+        toque.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+
     LaunchedEffect(cual) { fila.animateScrollToItem(max(0, cual - 1)) }
-    LazyRow(state = fila, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        itemsIndexed(fotos, key = { _, x -> x.id }) { i, x ->
+    // Cerca de un borde la fila avanza sola.
+    val borde = with(LocalDensity.current) { 44.dp.toPx() }
+    LaunchedEffect(lleva) {
+        while (lleva != null) {
+            withFrameNanos { }
+            val ancho = fila.layoutInfo.viewportSize.width
+            val v = if (dedo < borde) dedo - borde else if (dedo > ancho - borde) dedo - (ancho - borde) else 0f
+            if (v != 0f && fila.scrollBy(v.coerceIn(-borde, borde) * .25f) != 0f) acomodar()
+        }
+    }
+    LazyRow(
+        Modifier.fillMaxWidth().pointerInput(fotos) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { o ->
+                    fila.layoutInfo.visibleItemsInfo.firstOrNull { o.x.toInt() in it.offset..it.offset + it.size }?.let {
+                        dedo = o.x
+                        agarre = o.x - it.offset
+                        lleva = it.key as Long
+                        toque.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                },
+                onDrag = { cambio, d ->
+                    cambio.consume()
+                    dedo += d.x
+                    acomodar()
+                },
+                onDragEnd = {
+                    val a = fotos.indexOfFirst { it.id == lleva }
+                    val b = lista.indexOfFirst { it.id == lleva }
+                    lleva = null
+                    if (a >= 0 && b >= 0 && a != b) alMover(a, b)
+                },
+                onDragCancel = {
+                    lleva = null
+                    lista = fotos
+                },
+            )
+        },
+        state = fila, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        itemsIndexed(lista, key = { _, x -> x.id }) { i, x ->
             val forma = RoundedCornerShape(14.dp)
+            val enMano = x.id == lleva
             Box(
-                Modifier.size(76.dp).clip(forma).background(MaterialTheme.colorScheme.surfaceVariant)
-                    .selectable(i == cual, role = Role.Tab) { elegir(i) }
-                    .then(if (i == cual) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, forma) else Modifier),
+                (if (enMano) Modifier.zIndex(1f).graphicsLayer {
+                    val puesto = fila.layoutInfo.visibleItemsInfo.firstOrNull { it.key == x.id }?.offset ?: 0
+                    translationX = dedo - agarre - puesto
+                    scaleX = 1.08f
+                    scaleY = 1.08f
+                } else Modifier.animateItem())
+                    .size(76.dp).clip(forma).background(MaterialTheme.colorScheme.surfaceVariant)
+                    .selectable(x.id == elegida, role = Role.Tab) { elegir(i) }
+                    .then(if (x.id == elegida || enMano) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, forma) else Modifier),
             ) {
                 Foto(x, 256, Modifier.fillMaxSize(), ContentScale.Crop)
                 Box(
@@ -503,6 +582,7 @@ private fun OrdenFotos(
             }
         }
     }
+    Apagado("Mantén presionada una foto y arrástrala para cambiarla de lugar.")
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         BotonIcono(Iconos.volver, "Mover antes la foto ${cual + 1}", { mover(cual, cual - 1) }, enabled = cual > 0)
         BotonIcono(Iconos.adelante, "Mover después la foto ${cual + 1}", { mover(cual, cual + 1) }, enabled = cual < fotos.lastIndex)

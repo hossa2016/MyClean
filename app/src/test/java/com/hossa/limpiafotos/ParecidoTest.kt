@@ -73,4 +73,48 @@ class ParecidoTest {
         assertFalse(1L in r)
         assertEquals(setOf(2L, 3L, 5L), r)
     }
+
+    /** Como se hacía antes: todas contra todas. */
+    private fun todasContraTodas(huellas: List<Huella>): List<List<Long>> {
+        val orden = huellas.filter { it.contraste >= 24 }.sortedBy { it.momento }
+        val usadas = HashSet<Long>()
+        return orden.indices.mapNotNull { i ->
+            if (orden[i].id in usadas) return@mapNotNull null
+            val g = (i + 1 until orden.size).map { orden[it] }.filter { it.id !in usadas && Parecido.seParecen(orden[i], it) }
+            usadas += g.map { it.id }
+            if (g.isEmpty()) null else listOf(orden[i].id) + g.map { it.id }
+        }
+    }
+
+    /** Huellas con familias: copias con pocos bits cambiados, el mismo día u otro. */
+    private fun inventadas(cuantas: Int, semilla: Int): List<Huella> {
+        val r = Random(semilla)
+        val madres = LongArray(cuantas / 6 + 1) { r.nextLong() }
+        return List(cuantas) { i ->
+            var b = madres[r.nextInt(madres.size)]
+            repeat(r.nextInt(0, 13)) { b = b xor (1L shl r.nextInt(64)) }
+            Huella(i + 1L, r.nextLong(0, 40L * 3_600_000), b, 100 + r.nextInt(40), 100, 100, r.nextInt(15, 200))
+        }
+    }
+
+    @Test
+    fun elCaminoCortoDaLoMismoQueCompararTodas() {
+        for (k in 1..30) {
+            val h = inventadas(600, k)
+            val g = Parecido.agrupar(h)
+            assertTrue(g.size > 20)
+            assertEquals("semilla $k", todasContraTodas(h), g)
+        }
+    }
+
+    @Test
+    fun cincuentaMilFotosSeAgrupanRapido() {
+        val r = Random(5)
+        val h = List(50_000) { Huella(it + 1L, it * 600_000L, r.nextLong(), 100, 100, 100, 100) }
+        val t = System.nanoTime()
+        Parecido.agrupar(h)
+        val ms = (System.nanoTime() - t) / 1_000_000
+        println("50.000 fotos en $ms ms")
+        assertTrue("tardó $ms ms", ms < 3000)
+    }
 }

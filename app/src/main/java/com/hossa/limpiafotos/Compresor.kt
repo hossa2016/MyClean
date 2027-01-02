@@ -14,6 +14,7 @@ import androidx.annotation.OptIn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
@@ -293,14 +294,14 @@ class Compresor private constructor(private val app: Application) {
         val imagen = EditedMediaItem.Builder(
             MediaItem.Builder().setUri(Uri.fromFile(base)).setMimeType(MimeTypes.IMAGE_PNG).setImageDurationMs(m.totalUs / 1000).build(),
         ).setDurationUs(m.totalUs).setFrameRate(30).setEffects(Effects(emptyList(), listOf(dibujo))).build()
-        val pistas = mutableListOf(EditedMediaItemSequence(imagen))
+        val pistas = mutableListOf(EditedMediaItemSequence.withVideoFrom(listOf(imagen)))
         if (musica != null) {
             val tramo = MediaItem.ClippingConfiguration.Builder().setStartPositionMs(desdeMs).build()
             val sonido = EditedMediaItem.Builder(MediaItem.Builder().setUri(Uri.fromFile(musica)).setClippingConfiguration(tramo).build())
                 // Algunas canciones traen la carátula como si fuera un video.
                 .setRemoveVideo(true).setEffects(Effects(listOf(BajarVolumen(m.totalUs)), emptyList())).build()
             // En bucle se repite si hace falta, y siempre termina con las fotos.
-            pistas += EditedMediaItemSequence(listOf(sonido), true)
+            pistas += EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_AUDIO)).addItem(sonido).setIsLooping(true).build()
         }
         return Composition.Builder(pistas).build()
     }
@@ -440,7 +441,10 @@ class Compresor private constructor(private val app: Application) {
         val item = EditedMediaItem.Builder(fuente)
             .setEffects(Effects(emptyList(), efectos))
             .build()
-        val composicion = Composition.Builder(EditedMediaItemSequence(item))
+        // Si no trae sonido no se pide: Media3 le inventaría una pista en silencio.
+        val suena = withContext(Dispatchers.IO) { conSonido { it.setDataSource(app, m.uri) } }
+        val pista = if (suena) EditedMediaItemSequence.withAudioAndVideoFrom(listOf(item)) else EditedMediaItemSequence.withVideoFrom(listOf(item))
+        val composicion = Composition.Builder(pista)
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
         transformar(composicion, salida, if (hevc) MimeTypes.VIDEO_H265 else MimeTypes.VIDEO_H264, bits, { "Este video no se pudo convertir" }) { t ->

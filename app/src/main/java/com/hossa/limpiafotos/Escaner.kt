@@ -1,14 +1,5 @@
 package com.hossa.limpiafotos
 
-import androidx.compose.runtime.produceState
-import android.net.wifi.WifiNetworkSuggestion
-import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.heightIn
-import android.os.PersistableBundle
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -20,6 +11,8 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.net.Uri
+import android.net.wifi.WifiNetworkSuggestion
+import android.os.PersistableBundle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -38,6 +31,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -46,14 +40,17 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -64,11 +61,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -82,10 +81,16 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -99,16 +104,17 @@ import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.ReaderException
 import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // ---------- Leer códigos ----------
 
@@ -752,10 +758,37 @@ private fun Esquinas(b: Bitmap, repetir: () -> Unit, no: String = "Repetir", usa
                             drawCircle(tonos[1], 7.dp.toPx(), it)
                         }
                     }
+                    if (puntos != null) puntos.forEachIndexed { i, p ->
+                        EsquinaHablada(i, p) { dx, dy ->
+                            q = q?.mapIndexed { k, v -> if (k != i) v else Punto((v.x + dx).coerceIn(0f, 1f), (v.y + dy).coerceIn(0f, 1f)) }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+private val nombresEsquina = listOf("superior izquierda", "superior derecha", "inferior derecha", "inferior izquierda")
+
+/** No se ve ni estorba al dedo: deja que TalkBack encuentre la esquina y la mueva con sus acciones. */
+@Composable
+private fun BoxScope.EsquinaHablada(cual: Int, p: Punto, mover: (Float, Float) -> Unit) {
+    val paso = .02f
+    fun accion(t: String, dx: Float, dy: Float) = CustomAccessibilityAction(t) {
+        mover(dx, dy)
+        true
+    }
+    Box(
+        Modifier.align(BiasAlignment(p.x * 2 - 1, p.y * 2 - 1)).size(48.dp).semantics {
+            contentDescription = "Esquina ${nombresEsquina[cual]}"
+            stateDescription = "${(p.x * 100).roundToInt()} % desde la izquierda, ${(p.y * 100).roundToInt()} % desde arriba"
+            customActions = listOf(
+                accion("Mover a la izquierda", -paso, 0f), accion("Mover a la derecha", paso, 0f),
+                accion("Mover hacia arriba", 0f, -paso), accion("Mover hacia abajo", 0f, paso),
+            )
+        },
+    )
 }
 
 /** El último paso de todo PDF, vengan las páginas de la cámara o de la galería. */

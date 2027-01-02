@@ -1,64 +1,51 @@
 package com.hossa.limpiafotos
 
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.foundation.selection.toggleable
-import androidx.lifecycle.compose.LifecycleEventEffect
-import androidx.lifecycle.Lifecycle
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import android.provider.Settings
-import android.net.Uri
-import android.content.Intent
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.clip
-import androidx.compose.runtime.getValue
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.border
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.AnimatedContent
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.HorizontalDivider
@@ -68,15 +55,29 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlin.math.max
 
 @Composable
@@ -232,6 +233,7 @@ private fun LazyListScope.limpiar(modelo: Modelo, parcial: Boolean, pedirAcceso:
             if (porRevisar == 0) null else Quinteto("Deslizar", "$porRevisar por revisar", r.ultima, Pantalla.Deslizar),
         )
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (tarjetas.isNotEmpty()) Subtitulo("Revisar fotos y videos")
             tarjetas.chunked(2).forEach { par ->
                 Row(Modifier.fillMaxWidth().height(148.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     par.forEach { Tarjeta(it.titulo, it.texto, it.foto, Modifier.weight(1f).fillMaxHeight(), ir(it.a)) }
@@ -240,19 +242,20 @@ private fun LazyListScope.limpiar(modelo: Modelo, parcial: Boolean, pedirAcceso:
             if (analizando && sobran.isEmpty() && modelo.parecidas.isEmpty()) Apagado("Las copias y las parecidas salen aquí al terminar.")
         }
     }
+    item(key = "livianos") {
+        Grupo("Que pesen menos") {
+            Fila(Iconos.comprimir, Tonos.videos, "Comprimir videos", "Una copia liviana, sin borrarlos", ir(Pantalla.Comprimir))
+            Fila(Iconos.galeria, Tonos.fotos, "Achicar fotos", "Las de más de 2 MB", ir(Pantalla.FotosLivianas), ultima = true)
+        }
+    }
     item(key = "mas") {
-        Grupo("Más espacio") {
+        Grupo("Archivos y apps") {
             Fila(Iconos.chat, Tonos.fotos, "WhatsApp", "Fotos, videos, audios y stickers", ir(Pantalla.WhatsApp))
-            Fila(Iconos.comprimir, Tonos.videos, "Comprimir videos", "Pesan menos sin borrarlos", ir(Pantalla.Comprimir))
             Fila(Iconos.carpeta, Tonos.apps, "Archivos pesados", "Del más pesado al más liviano", ir(Pantalla.Archivos))
             Fila(Iconos.copiar, Tonos.videos, "Documentos repetidos", "PDF y otros bajados varias veces", ir(Pantalla.Repetidos))
-            Fila(
-                Iconos.apps, Tonos.fotos, "Apps sin usar", "Las que no abres hace 30 días", ir(Pantalla.SinUsar),
-                ultima = modelo.papelera.size + modelo.archivosTirados.size > 0,
-            )
-            if (modelo.papelera.size + modelo.archivosTirados.size == 0) {
-                Fila(Iconos.basura, Tonos.videos, "Papelera", "Vacía", ir(Pantalla.Papelera), ultima = true)
-            }
+            val vacia = modelo.papelera.size + modelo.archivosTirados.size == 0
+            Fila(Iconos.apps, Tonos.fotos, "Apps sin usar", "Las que no abres hace 30 días", ir(Pantalla.SinUsar), ultima = !vacia)
+            if (vacia) Fila(Iconos.basura, Tonos.videos, "Papelera", "Vacía", ir(Pantalla.Papelera), ultima = true)
         }
     }
 }
@@ -296,9 +299,7 @@ private fun LazyListScope.crear(modelo: Modelo) {
             Loseta(Iconos.rejilla, Tonos.apps, "Collage", "De 2 a 6 fotos", Pantalla.Collage),
             Loseta(Iconos.documento, Tonos.videos, "Fotos a PDF", "Recibos y papeles", Pantalla.Pdf),
             Loseta(Iconos.tijeras, Tonos.fotos, "Recortar video", "O sacar una foto", Pantalla.Cortar),
-            Loseta(Iconos.comprimir, Tonos.apps, "Achicar videos", "Pesan menos", Pantalla.Comprimir),
             Loseta(Iconos.filtros, Tonos.fotos, "Varias fotos", "El mismo estilo", Pantalla.Varias),
-            Loseta(Iconos.galeria, Tonos.videos, "Achicar fotos", "Pesan menos", Pantalla.FotosLivianas),
         )
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             lista.chunked(2).forEach { par ->
@@ -416,12 +417,15 @@ private fun Tarjeta(titulo: String, texto: String, fondo: Medio?, modifier: Modi
 }
 
 @Composable
+private fun Subtitulo(texto: String, modifier: Modifier = Modifier) = Text(
+    texto, modifier.padding(start = 6.dp, top = 8.dp).semantics { heading() },
+    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+)
+
+@Composable
 private fun Grupo(titulo: String, filas: @Composable () -> Unit) {
     Column {
-        Text(
-            titulo, Modifier.padding(start = 6.dp, top = 8.dp, bottom = 8.dp),
-            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-        )
+        Subtitulo(titulo, Modifier.padding(bottom = 8.dp))
         Column(Modifier.fillMaxWidth().cristal()) { filas() }
     }
 }

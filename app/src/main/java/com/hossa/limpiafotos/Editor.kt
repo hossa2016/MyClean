@@ -1,7 +1,5 @@
 package com.hossa.limpiafotos
 
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.foundation.selection.selectable
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.net.Uri
@@ -10,6 +8,17 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -24,6 +33,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,6 +41,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -44,15 +55,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -65,80 +80,72 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.Icon
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import kotlinx.coroutines.delay
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.graphics.drawscope.clipPath
-import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
 
-private enum class Pestana(val texto: String, val icono: ImageVector) {
-    // Primero lo que más se usa: sin deslizar solo se ven cuatro o cinco.
-    Mejorar("Mejorar", Iconos.magia), Recortar("Recortar", Iconos.recortar), Filtros("Filtros", Iconos.filtros),
-    Borrar("Borrar", Iconos.quitar), Ajustar("Ajustar", Iconos.ajustar), Zona("Zona", Iconos.zona), Retrato("Retrato", Iconos.sonrisa),
-    Fondo("Fondo", Iconos.persona), Efectos("Efectos", Iconos.destello), Colores("Colores", Iconos.paleta),
-    Manchas("Manchas", Iconos.borrador), Texto("Texto", Iconos.texto), Dibujar("Dibujar", Iconos.lapiz), Tapar("Tapar", Iconos.tapar),
+/** Cuatro por grupo como mucho: así caben todas sin deslizar. */
+private enum class Familia(val texto: String) { Basico("Básico"), Estilo("Estilo"), Retocar("Retocar"), Agregar("Agregar") }
+
+private enum class Pestana(val texto: String, val icono: ImageVector, val familia: Familia) {
+    Mejorar("Mejorar", Iconos.magia, Familia.Basico), Recortar("Recortar", Iconos.recortar, Familia.Basico),
+    Ajustar("Ajustar", Iconos.ajustar, Familia.Basico), Zona("Zona", Iconos.zona, Familia.Basico),
+    Filtros("Filtros", Iconos.filtros, Familia.Estilo), Efectos("Efectos", Iconos.destello, Familia.Estilo),
+    Colores("Colores", Iconos.paleta, Familia.Estilo),
+    Borrar("Borrar", Iconos.quitar, Familia.Retocar), Manchas("Manchas", Iconos.borrador, Familia.Retocar),
+    Retrato("Retrato", Iconos.sonrisa, Familia.Retocar), Fondo("Fondo", Iconos.persona, Familia.Retocar),
+    Texto("Texto", Iconos.texto, Familia.Agregar), Dibujar("Dibujar", Iconos.lapiz, Familia.Agregar), Tapar("Tapar", Iconos.tapar, Familia.Agregar),
 }
 
 private class Perilla<T>(
@@ -1051,15 +1058,31 @@ private fun Lienzo(
 
 @Composable
 private fun Herramientas(actual: Pestana, elegir: (Pestana) -> Unit) {
-    val lista = rememberLazyListState()
-    // La herramienta elegida se acomoda para que se vean sus vecinas.
-    LaunchedEffect(actual) { lista.animateScrollToItem(max(0, actual.ordinal - 2)) }
-    LazyRow(
-        Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 10.dp), lista,
-        contentPadding = PaddingValues(horizontal = 8.dp),
-    ) {
-        items(Pestana.entries, key = { it.name }) { p ->
-            Circulo(p.icono, p.texto, p == actual, Modifier.width(76.dp)) { elegir(p) }
+    // Al volver a un grupo se abre la herramienta que se estaba usando ahí.
+    val ultimas = remember { mutableMapOf<Familia, Pestana>() }
+    SideEffect { ultimas[actual.familia] = actual }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 8.dp, end = 8.dp).selectableGroup()) {
+        val suyas = Pestana.entries.filter { it.familia == actual.familia }
+        suyas.forEach { p -> Circulo(p.icono, p.texto, p == actual, Modifier.weight(1f)) { elegir(p) } }
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 6.dp).selectableGroup()) {
+        Familia.entries.forEach { f ->
+            val suya = f == actual.familia
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
+                    .selectable(suya, role = Role.Tab) { if (!suya) elegir(ultimas[f] ?: Pestana.entries.first { it.familia == f }) }
+                    .heightIn(min = 48.dp),
+                Arrangement.Center, Alignment.CenterHorizontally,
+            ) {
+                LetraContenida {
+                    Text(
+                        f.texto, maxLines = 1, softWrap = false, color = tinteElegido(suya), style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (suya) FontWeight.Bold else FontWeight.Medium,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.size(22.dp, 3.dp).background(if (suya) MaterialTheme.colorScheme.primary else Color.Transparent, CircleShape))
+            }
         }
     }
 }
