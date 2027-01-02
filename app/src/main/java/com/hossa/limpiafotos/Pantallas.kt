@@ -84,6 +84,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -169,7 +171,7 @@ fun Aplicacion(
     val vista = LocalView.current
     val comparando by remember { derivedStateOf { modelo.avance != null } }
     val analizando = comparando || modelo.compresor.actual != null ||
-        modelo.compresor.cortando || modelo.compresor.creando || modelo.trabajoCofre != null
+        modelo.compresor.cortando || modelo.compresor.creando || modelo.compresor.lote != null || modelo.trabajoCofre != null
     DisposableEffect(analizando) {
         vista.keepScreenOn = analizando
         onDispose { vista.keepScreenOn = false }
@@ -195,7 +197,7 @@ fun Aplicacion(
         label = "pantalla",
     ) { x ->
         when {
-            x.editando != null -> Editor(x.editando, alGuardar = modelo::recargar) { modelo.editando = null }
+            x.editando != null -> AbrirEditor(modelo, x.editando)
             x.cortando != null -> CortarVideo(modelo, x.cortando) { modelo.cortandoVideo = null }
             else -> Contenido(x.pantalla, modelo, parcial, pedirAcceso, ejecutar, { if (puedeVerLugar(contexto)) esconder(it) else pedirEsconder(it) }, posiciones) { m, l ->
                 val de = if (modelo.pantalla == Pantalla.Guiada) pantallaDelPaso(modelo.pasoGuia) else modelo.pantalla
@@ -212,6 +214,7 @@ fun Aplicacion(
             confirmButton = {
                 TextButton(onClick = {
                     SinGuardar.que = null
+                    Ediciones.borrarBorrador(contexto)
                     modelo.porAbrir = null
                     abrir()
                 }, colors = textoRojo()) { Text("Perderlo y seguir") }
@@ -276,8 +279,61 @@ fun Aplicacion(
         BackHandler { modelo.liberado = null }
         Celebracion(b) { modelo.liberado = null }
     }
+    modelo.borrador?.let { (m, e) ->
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text("Quedó una edición sin guardar") },
+            text = { Text("Estabas editando ${m.nombre} cuando se cerró Iris. ¿Sigues donde ibas?") },
+            confirmButton = {
+                Button(onClick = {
+                    modelo.borrador = null
+                    modelo.reabierta = Modelo.Reabierta(e, true)
+                    modelo.editando = m
+                }) { Text("Seguir editando") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    modelo.borrador = null
+                    Ediciones.borrarBorrador(contexto)
+                }, colors = textoRojo()) { Text("Descartar") }
+            },
+        )
+    }
     modelo.interrumpido?.let { que -> Interrumpido(que) { modelo.interrumpido = null } }
     Box(Modifier.fillMaxSize()) { CapaAvisos(Modifier.align(Alignment.TopCenter).statusBarsPadding()) }
+}
+
+/** Si la foto es una copia hecha aquí, ofrece volver a sus pasos: cambiar solo el texto o quitar un filtro. */
+@Composable
+private fun AbrirEditor(modelo: Modelo, m: Medio) {
+    val c = LocalContext.current
+    val reabierta = remember(m.id) { modelo.reabierta.also { modelo.reabierta = null } }
+    var decidido by remember(m.id) { mutableStateOf(reabierta != null || !Ediciones.hay(c, m.id)) }
+    if (decidido) {
+        Editor(m, reabierta, alGuardar = modelo::recargar) { modelo.editando = null }
+        return
+    }
+    val antes by produceState<Pair<Medio, Edicion>?>(null, m.id) {
+        val g = withContext(Dispatchers.IO) { Ediciones.leer(c, m.id) }
+        val o = g?.let { modelo.originalDe(it) }
+        if (g == null || o == null) decidido = true else value = o to g.edicion
+    }
+    BackHandler { modelo.editando = null }
+    Marco("Editar", { modelo.editando = null }) { r -> Box(Modifier.fillMaxSize().padding(r)) { Foto(m, 1080, Modifier.fillMaxSize(), ContentScale.Fit) } }
+    antes?.let { (o, e) ->
+        AlertDialog(
+            onDismissRequest = { modelo.editando = null },
+            title = { Text("Esta foto la editaste aquí") },
+            text = { Text("Puedes seguir desde la original con todos sus pasos, para cambiar solo lo que quieras.") },
+            confirmButton = {
+                Button(onClick = {
+                    modelo.reabierta = Modelo.Reabierta(e, false)
+                    modelo.editando = o
+                }) { Text("Seguir con sus pasos") }
+            },
+            dismissButton = { TextButton(onClick = { decidido = true }) { Text("Empezar de cero") } },
+        )
+    }
 }
 
 /** Algunos teléfonos, sobre todo Xiaomi, cierran lo que trabaja en segundo plano: se explica cómo evitarlo. */
@@ -370,6 +426,8 @@ private fun Contenido(
         Pantalla.Recuerdos -> Recuerdos(modelo) { x, l -> ampliar(x, l) }
         Pantalla.Deslizar -> Deslizar(modelo, ejecutar)
         Pantalla.Collage -> Collage(modelo)
+        Pantalla.Varias -> VariasFotos(modelo)
+        Pantalla.FotosLivianas -> AchicarFotos(modelo, ejecutar)
         Pantalla.Pdf -> FotosAPdf(modelo)
         Pantalla.FotosVideo -> FotosAVideo(modelo)
         Pantalla.Cortar -> ElegirVideo(modelo.medios, modelo::atras) { modelo.cortandoVideo = it }
@@ -888,17 +946,32 @@ private fun Deslizar(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
     val p = Pantalla.Deslizar
     val todas = remember(modelo.medios, modelo.orden, modelo.grupo) { modelo.enOrden() }
     val fuera = modelo.marcadasEn(p)
-    val cola = remember(todas, modelo.conservadas, fuera) {
-        todas.asSequence().filter { it.id !in modelo.conservadas && it.id !in fuera }.take(2).toList()
+    val mudanzas = modelo.mudanzas
+    val cola = remember(todas, modelo.conservadas, fuera, mudanzas) {
+        todas.asSequence().filter { it.id !in modelo.conservadas && it.id !in fuera && it.id !in mudanzas }.take(2).toList()
     }
-    val faltan = remember(todas, modelo.conservadas, fuera) { modelo.porRevisar(todas) }
+    var mudando by remember { mutableStateOf<Medio?>(null) }
+    mudando?.let { m -> ElegirCarpeta(modelo.medios, m.carpeta, { mudando = null }) {
+        mudando = null
+        modelo.mudar(m, it)
+    } }
+    val faltan = remember(todas, modelo.conservadas, fuera, mudanzas) { modelo.porRevisar(todas) }
     Marco(
         "$faltan por revisar",
         volver = modelo::atras,
         acciones = {
             BotonIcono(Iconos.deshacer, "Deshacer", { modelo.deshacer() }, enabled = modelo.historial.isNotEmpty())
         },
-        abajo = { BarraBorrar(modelo, p, modelo.medios, ejecutar) },
+        abajo = {
+            Column {
+                if (mudanzas.isNotEmpty()) Button(
+                    onClick = { ejecutar(p, Accion.Mover) }, enabled = !modelo.preparando,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+                        .then(if (fuera.isEmpty()) Modifier.navigationBarsPadding() else Modifier),
+                ) { Text("Mover ${cuantos(mudanzas.size, "foto", "fotos")} a su carpeta") }
+                BarraBorrar(modelo, p, modelo.medios, ejecutar)
+            }
+        },
     ) { relleno ->
         Column(Modifier.fillMaxSize().padding(relleno).padding(horizontal = 16.dp)) {
             val grupos = remember(modelo.medios) { modelo.grupos() }
@@ -926,7 +999,16 @@ private fun Deslizar(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
                     cola.getOrNull(1)?.let { s ->
                         key(s.id) { Tarjeta(s, ancho, activa = false) {} }
                     }
-                    key(actual.id) { Tarjeta(actual, ancho, activa = true) { modelo.decidir(actual, it) } }
+                    key(actual.id) { Tarjeta(actual, ancho, activa = true, subir = { mudando = actual }) { modelo.decidir(actual, it) } }
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                ) {
+                    TextButton(onClick = { mudando = actual }) { Text("↑ Mover a…") }
+                    modelo.ultimasCarpetas.filter { it != actual.carpeta }.forEach { x ->
+                        TextButton(onClick = { modelo.mudar(actual, x) }) { Text("A ${Carpetas.nombre(x)}") }
+                    }
                 }
                 Row(
                     Modifier.fillMaxWidth().padding(bottom = 12.dp),
@@ -950,15 +1032,21 @@ private fun Deslizar(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
 }
 
 @Composable
-private fun Tarjeta(m: Medio, ancho: Float, activa: Boolean, decidir: (Boolean) -> Unit) {
+private fun Tarjeta(m: Medio, ancho: Float, activa: Boolean, subir: () -> Unit = {}, decidir: (Boolean) -> Unit) {
     val corrida = remember { Animatable(0f) }
+    val subida = remember { Animatable(0f) }
     val alcance = rememberCoroutineScope()
     val gesto = if (!activa) Modifier else Modifier.pointerInput(ancho) {
         detectDragGestures(
             onDragEnd = {
                 alcance.launch {
                     val x = corrida.value
-                    if (abs(x) > ancho * 0.28f) {
+                    val arriba = subida.value
+                    launch { subida.animateTo(0f) }
+                    if (arriba < -ancho * .30f && -arriba > abs(x)) {
+                        corrida.animateTo(0f)
+                        subir()
+                    } else if (abs(x) > ancho * 0.28f) {
                         corrida.animateTo(if (x < 0) -ancho * 1.4f else ancho * 1.4f)
                         decidir(x < 0)
                     } else {
@@ -966,16 +1054,18 @@ private fun Tarjeta(m: Medio, ancho: Float, activa: Boolean, decidir: (Boolean) 
                     }
                 }
             },
-            onDragCancel = { alcance.launch { corrida.animateTo(0f) } },
+            onDragCancel = { alcance.launch { corrida.animateTo(0f) }; alcance.launch { subida.animateTo(0f) } },
         ) { cambio, delta ->
             cambio.consume()
             alcance.launch { corrida.snapTo(corrida.value + delta.x) }
+            alcance.launch { subida.snapTo((subida.value + delta.y).coerceAtMost(0f)) }
         }
     }
     Box(
         Modifier.fillMaxSize()
             .graphicsLayer {
                 translationX = corrida.value
+                translationY = subida.value
                 rotationZ = corrida.value / ancho * 10f
             }
             .clip(RoundedCornerShape(20.dp))

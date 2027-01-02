@@ -43,8 +43,11 @@ data class Trazo(val puntos: List<Offset>, val grosor: Float, val color: Int, va
 /** Cómo quedó la copia, y qué perdió respecto a la original, si algo. */
 class Guardada(val uri: Uri, val ancho: Int, val alto: Int, val pierde: String?)
 
-/** Otra foto para poner detrás. [abrir] la entrega con ese máximo de puntos. */
-class FotoFondo(val abrir: (Int) -> Bitmap)
+/** Otra foto para poner detrás; [ruta] es una copia dentro de la app. */
+data class FotoFondo(val ruta: String)
+
+/** Un pedazo de la foto con sus propios ajustes. */
+data class Zona(val mascara: Mascara, val ajustes: Ajustes = Ajustes())
 
 data class Fondo(
     val modo: ModoFondo = ModoFondo.Igual, val fuerza: Float = .5f, val color: Int = -1,
@@ -74,6 +77,7 @@ data class Edicion(
     val caras: List<Cara> = emptyList(),
     val retrato: Retrato = Retrato(),
     val fondo: Fondo = Fondo(),
+    val zonas: List<Zona> = emptyList(),
     val tapados: List<Trazo> = emptyList(),
     val trazos: List<Trazo> = emptyList(),
     val letreros: List<Letrero> = emptyList(),
@@ -107,14 +111,14 @@ fun encuadrar(w: Int, h: Int, e: Edicion, recortar: Boolean): Encuadre {
 }
 
 /** Aplica una edición sobre una foto. Recuerda los pasos intermedios para que mover un control sea fluido. */
-class Taller(val original: Bitmap, private val recordar: Boolean = true) {
+class Taller(val original: Bitmap, private val recordar: Boolean = true, private val c: Context? = null) {
     /** Resultado de un paso, para no repetirlo mientras no cambie lo que tiene antes. */
     private class Paso {
         var clave: Any? = null
         var foto: Bitmap? = null
     }
 
-    private val pasos = List(4) { Paso() }
+    private val pasos = List(5) { Paso() }
     private val turno = Mutex()
     private var bellezas: Pair<Any, Map<Cara, Belleza>>? = null
     private var claveColor: Any? = null
@@ -152,7 +156,10 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
         b = paso(1, k1, b, embellece) { embellecer(it, e) }
         val k2 = listOf(if (embellece) k1 else e.arreglos, e.fondo)
         b = paso(2, k2, b, e.fondo.activo) { ponerFondo(it, e.fondo) }
-        paso(3, listOf(k2, e.tapados), b, e.tapados.isNotEmpty()) { pixelar(it, e.tapados) }
+        val zonas = e.zonas.filter { it.ajustes != Ajustes() }
+        val k3 = listOf(k2, zonas)
+        b = paso(3, k3, b, zonas.isNotEmpty()) { x -> zonas.forEach { ajustarZona(x, it) } }
+        paso(4, listOf(k3, e.tapados), b, e.tapados.isNotEmpty()) { pixelar(it, e.tapados) }
     }
 
     suspend fun aplicar(e: Edicion, recortar: Boolean = true): Bitmap {
@@ -161,7 +168,7 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
         val h = b.height
         val q = encuadrar(w, h, e, recortar)
         val clave = listOf(
-            e.arreglos, e.caras, e.retrato, e.fondo, e.tapados, e.total, e.filtro, e.fuerzaFiltro, e.giros, e.espejo, e.grados,
+            e.arreglos, e.caras, e.retrato, e.fondo, e.zonas, e.tapados, e.total, e.filtro, e.fuerzaFiltro, e.giros, e.espejo, e.grados,
             if (recortar) e.recorte else null,
         )
         var listo = color
@@ -296,7 +303,7 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
         if (f.modo == ModoFondo.Foto && f.foto == null) return
         val fondos = Fondos(plano(b, 400), mascara, f.modo, f.fuerza, f.color)
         val otra = if (f.modo == ModoFondo.Foto) f.foto?.let { foto ->
-            val o = foto.abrir(b.width * b.height)
+            val o = abrir(checkNotNull(c) { "Falta la foto de fondo" }, Uri.parse(foto.ruta), b.width * b.height)
             val s = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888)
             val k = max(b.width / o.width.toFloat(), b.height / o.height.toFloat())
             val m = Matrix().apply {
@@ -316,6 +323,31 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
             p.copyInto(salida, 0, 0, w * filas)
         }
         otra?.recycle()
+    }
+
+    private suspend fun ajustarZona(b: Bitmap, z: Zona) {
+        val w = b.width
+        val h = b.height
+        val curva = Revelado.curva(z.ajustes)
+        porFranjas(b, b, 0) { p, filas, _, s, n, y ->
+            Revelado.franja(p, filas, 0, s, n, w, y, h, z.ajustes.copy(nitidez = 0f, bordes = 0f), null, 0f, curva)
+            for (f in 0 until n) {
+                val v = (y + f + .5f) / h
+                for (x in 0 until w) {
+                    val i = f * w + x
+                    val k = z.mascara.en((x + .5f) / w, v)
+                    if (k >= .998f) continue
+                    val a = p[i]
+                    val d = s[i]
+                    var c = a and (0xFF shl 24)
+                    for (q in 0..16 step 8) {
+                        val o = (a shr q) and 255
+                        c = c or ((o + (((d shr q) and 255) - o) * k + .5f).toInt().coerceIn(0, 255) shl q)
+                    }
+                    s[i] = c
+                }
+            }
+        }
     }
 
     private fun pixelar(b: Bitmap, tapados: List<Trazo>) {
@@ -496,7 +528,7 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
             var lista: Bitmap? = null
             for (n in listOf(tope, 16_000_000, 6_000_000).distinct()) {
                 try {
-                    lista = Taller(hacerBase(n), recordar = false).aplicar(e)
+                    lista = Taller(hacerBase(n), recordar = false, c = c).aplicar(e)
                     break
                 } catch (x: OutOfMemoryError) {
                     if (n == 6_000_000) throw x
@@ -511,6 +543,11 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
                 if (usados < real * 9 / 10) "La original tiene ${mp(real)} y esta se trabajó a ${mp(usados)}, por la memoria del teléfono." else null,
                 if (hdr) "La original es HDR y la copia pierde ese brillo extra." else null,
             )
+            try {
+                Ediciones.guardar(c, uri, m, e)
+            } catch (x: Exception) {
+                // La copia ya está a salvo; solo no se podrá reabrir.
+            }
             Guardada(uri, b.width, b.height, if (pierde.isEmpty()) null else pierde.joinToString(" ") + " Conviene conservar la original.")
         }
 
@@ -536,7 +573,7 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
         }
 
         /** [nombre] sin extensión. [de] es la foto de la que se copian fecha y cámara, si la hay. */
-        fun escribir(c: Context, nombre: String, lugar: String, momento: Long, b: Bitmap, de: Medio?, transparente: Boolean = false): Uri {
+        fun escribir(c: Context, nombre: String, lugar: String, momento: Long, b: Bitmap, de: Medio?, transparente: Boolean = false, jpeg: Int = 95): Uri {
             // JPG no sabe guardar partes transparentes.
             val r = c.contentResolver
             val carpeta = lugar.takeIf { it.startsWith("DCIM/") || it.startsWith("Pictures/") }
@@ -552,7 +589,7 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
             ) { "No pude crear el archivo" }
             try {
                 checkNotNull(r.openOutputStream(uri)) { "No pude crear el archivo" }
-                    .use { check(b.compress(if (transparente) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 95, it)) { "No pude guardar la foto" } }
+                    .use { check(b.compress(if (transparente) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, jpeg, it)) { "No pude guardar la foto" } }
                 copiarDatos(c, de, momento, uri)
                 val listo = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                 check(r.update(uri, listo, null, null) == 1) { "No pude guardar la foto" }

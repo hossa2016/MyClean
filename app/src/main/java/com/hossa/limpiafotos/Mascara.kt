@@ -131,6 +131,8 @@ class Mascara(val w: Int, val h: Int, val a: FloatArray) {
         )
     }
 
+    fun alReves() = Mascara(w, h, FloatArray(a.size) { 1 - a[it] })
+
     companion object {
         const val LADO = 768
 

@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 
 enum class Pantalla {
     Inicio, Duplicadas, Parecidas, Borrosas, Capturas, Videos, Deslizar, Comprimir,
-    Papelera, Editar, Collage, Pdf, FotosVideo, Cortar, Privada, Guiada, Escaner, Recuerdos, Archivos, WhatsApp, Mapa, SinUsar, Bateria, Recibido, Repetidos,
+    Papelera, Editar, Collage, Pdf, FotosVideo, Cortar, Privada, Guiada, Escaner, Recuerdos, Archivos, WhatsApp, Mapa, SinUsar, Bateria, Recibido, Repetidos, Varias, FotosLivianas,
 }
 
 /** Las tres partes del inicio. */
@@ -34,7 +34,7 @@ enum class Orden(val texto: String) {
     Recientes("Recientes"), Antiguas("Antiguas"), Pesadas("Pesadas"), Azar("Al azar")
 }
 
-enum class Accion { Papelera, Restaurar, Borrar, Esconder }
+enum class Accion { Papelera, Restaurar, Borrar, Esconder, Mover }
 
 /** Un permiso pendiente de mostrar: Android pide confirmación por cada tanda. */
 class Tanda(val accion: Accion, val medios: List<Medio>)
@@ -44,6 +44,31 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     private val ajustes = app.getSharedPreferences("limpia", Context.MODE_PRIVATE)
     private val cache = CacheHuellas(app)
     val compresor = Compresor.de(app)
+
+    /** Una edición que se vuelve a abrir con sus pasos. */
+    class Reabierta(val edicion: Edicion, val sinGuardar: Boolean)
+
+    var reabierta: Reabierta? = null
+
+    /** Lo que se estaba editando cuando Android cerró la app. */
+    var borrador by mutableStateOf<Pair<Medio, Edicion>?>(null)
+
+    /** La original de esa edición, si sigue igual en la galería. */
+    fun originalDe(g: EdicionGuardada): Medio? = medios.firstOrNull { it.uri.toString() == g.original && it.firma == g.firma }
+
+    private var borradorVisto = false
+
+    private suspend fun mirarEdiciones() {
+        if (borradorVisto || medios.isEmpty()) return
+        borradorVisto = true
+        val vivos = medios.mapTo(HashSet()) { it.id }
+        val g = withContext(Dispatchers.IO) {
+            Ediciones.podar(getApplication(), vivos)
+            Ediciones.leerBorrador(getApplication())
+        } ?: return
+        val m = originalDe(g)
+        if (m != null && editando == null) borrador = m to g.edicion else withContext(Dispatchers.IO) { Ediciones.borrarBorrador(getApplication()) }
+    }
 
     /** Un video que no alcanzó a terminar porque Android cerró la app. */
     var interrumpido by mutableStateOf<String?>(null)
@@ -203,6 +228,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     fun recargar() {
         viewModelScope.launch {
             refrescar(siCambio = true)
+            mirarEdiciones()
             if (!analizado) recuperarAnalisis()
             val hayNuevas = medios.any { yaAnalizadas[it.id] != it.firma }
             if (avance == null && (!analizado || hayNuevas)) analizar()
@@ -358,6 +384,10 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                     val conCopia = compresor.resultados.filter { x -> x.nueva in vivos }.mapTo(HashSet()) { it.original.id } + pares.keys
                     ids.filterTo(HashSet()) { it in vivos && it in conCopia }
                 }
+                Pantalla.FotosLivianas -> {
+                    val conCopia = compresor.loteHecho?.copias.orEmpty().filter { it.second in vivos }.mapTo(HashSet()) { it.first.id }
+                    ids.filterTo(HashSet()) { it in vivos && it in conCopia }
+                }
                 // Lo que ya no se ve en su lista tampoco puede seguir marcado a escondidas.
                 Pantalla.Parecidas -> ids.filterTo(HashSet()) { it in enParecidas }
                 Pantalla.Borrosas -> ids.filterTo(HashSet()) { it in enBorrosas }
@@ -365,6 +395,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             }
         }
         historial = historial.filter { it in vivos }
+        if (medios.isNotEmpty() && mudanzas.keys.any { it !in vivos }) anotarMudanzas(mudanzas.filterKeys { it in vivos })
         if (medios.isNotEmpty() && antesDeslizar != marcadasEn(Pantalla.Deslizar)) recordarDeslizar(marcadasEn(Pantalla.Deslizar))
     }
 
@@ -382,7 +413,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                 val sobrantes = grupos.flatMap { it.drop(1) }.mapTo(HashSet()) { it.id }
                 val fotos = lista.filter { !it.esVideo && !it.esCaptura && it.id !in sobrantes &&
                         // Una copia editada no compite con su original.
-                        Taller.MARCA !in it.nombre }
+                        Taller.MARCA !in it.nombre && LIVIANA !in it.nombre }
                 ajustes.edit().putLong("copias", grupos.sumOf { g -> g.drop(1).sumOf { it.peso } }).apply()
                 val huellas = withContext(Dispatchers.IO) {
                     calcularHuellas(fotos) { avance = 0.2f + it * 0.75f }
@@ -690,8 +721,49 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     }
 
     fun porRevisar(lista: List<Medio> = medios): Int {
-        val fuera = marcadasEn(Pantalla.Deslizar)
+        val fuera = marcadasEn(Pantalla.Deslizar) + mudanzas.keys
         return lista.count { !it.esVideo && it.id !in conservadas && it.id !in fuera }
+    }
+
+    /** A qué carpeta se va cada foto. Se mueven todas juntas, para que Android pregunte una sola vez. */
+    var mudanzas by mutableStateOf<Map<Long, String>>(
+        ajustes.getStringSet("mudanzas", null).orEmpty().mapNotNull { t ->
+            t.split('|', limit = 2).let { p -> p[0].toLongOrNull()?.let { id -> p.getOrNull(1)?.let { id to it } } }
+        }.toMap(),
+    )
+        private set
+
+    /** Las últimas carpetas usadas, para tenerlas a un toque. */
+    var ultimasCarpetas by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    private fun anotarMudanzas(m: Map<Long, String>) {
+        mudanzas = m
+        ajustes.edit().putStringSet("mudanzas", m.entries.mapTo(HashSet()) { "${it.key}|${it.value}" }).apply()
+    }
+
+    fun mudar(m: Medio, carpeta: String) {
+        anotarMudanzas(mudanzas + (m.id to carpeta))
+        ultimasCarpetas = (listOf(carpeta) + ultimasCarpetas).distinct().take(3)
+        historial = historial + m.id
+    }
+
+    private suspend fun moverYa(lista: List<Medio>): Int {
+        val destinos = mudanzas
+        val bien = withContext(Dispatchers.IO) {
+            lista.filter { m ->
+                val a = destinos[m.id] ?: return@filter false
+                try {
+                    resolver.update(m.uri, android.content.ContentValues().apply { put(MediaStore.MediaColumns.RELATIVE_PATH, a) }, null, null) == 1
+                } catch (e: Exception) {
+                    false
+                }
+            }
+        }
+        anotarMudanzas(destinos - lista.map { it.id }.toSet())
+        conservadas = conservadas + bien.map { it.id }
+        bien.forEach { libreta.poner(it.id) }
+        return bien.size
     }
 
     fun decidir(m: Medio, borrar: Boolean) {
@@ -706,6 +778,10 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     fun deshacer() {
         val id = historial.lastOrNull() ?: return
         historial = historial.dropLast(1)
+        if (id in mudanzas) {
+            anotarMudanzas(mudanzas - id)
+            return
+        }
         marcar(Pantalla.Deslizar, marcadasEn(Pantalla.Deslizar) - id)
         conservadas = conservadas - id
         libreta.quitar(id)
@@ -730,7 +806,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             try {
                 val antes = marcadasEn(p).size
                 refrescar()
-                val ids = marcadasEn(p)
+                val ids = if (accion == Accion.Mover) mudanzas.keys else marcadasEn(p)
                 val origen = if (p == Pantalla.Papelera) papelera else medios
                 val elegidas = origen.filter { it.id in ids }
                 if (elegidas.isEmpty()) {
@@ -762,6 +838,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
                 when (t.accion) {
                     Accion.Papelera -> MediaStore.createTrashRequest(resolver, uris, true)
                     Accion.Restaurar -> MediaStore.createTrashRequest(resolver, uris, false)
+                    Accion.Mover -> MediaStore.createWriteRequest(resolver, uris)
                     Accion.Borrar, Accion.Esconder -> MediaStore.createDeleteRequest(resolver, uris)
                 },
             )
@@ -787,8 +864,10 @@ class Modelo(app: Application) : AndroidViewModel(app) {
             if (t.accion == Accion.Borrar) borradoEnTandas += t.medios.sumOf { it.peso - ahorroPendiente(it) }
             // Lo que se rescata de la papelera es porque se quiere conservar.
             if (t.accion == Accion.Restaurar) respetar(guardar + t.medios.map { it.id })
+            val movidas = if (t.accion == Accion.Mover) moverYa(t.medios) else 0
             refrescar()
             mensaje = when (t.accion) {
+                Accion.Mover -> if (movidas == t.medios.size) "$movidas en su carpeta" else "$movidas de ${t.medios.size} en su carpeta. Las demás siguen donde estaban"
                 Accion.Papelera -> "${t.medios.size} en la papelera. Vacíala para liberar el espacio."
                 Accion.Restaurar -> "${t.medios.size} restauradas"
                 Accion.Borrar -> null
@@ -974,7 +1053,7 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     private fun versionesDe(lista: List<Medio>): List<Medio> {
         val ids = lista.mapTo(HashSet()) { it.id }
         val iguales = duplicadas.filter { g -> g.any { it.id in ids } }.flatten()
-        val marca = Regex("_(editada|1080p|720p|recortado|foto)( \\(\\d+\\))?$")
+        val marca = Regex("_(editada|liviana|1080p|720p|recortado|foto)( \\(\\d+\\))?$")
         fun base(m: Medio) = m.nombre.substringBeforeLast('.').let { if ('_' in it) it.replace(marca, "") else it }
         val bases = lista.map { it.carpeta to base(it) }.toSet()
         val nombres = bases.mapTo(HashSet()) { it.second }

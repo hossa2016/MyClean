@@ -169,6 +169,54 @@ class Compresor private constructor(private val app: Application) {
         ServicioVideo.empezar(app)
     }
 
+    // ---------- Varias fotos a la vez ----------
+
+    var lote by mutableStateOf<Lote?>(null)
+        private set
+    var loteHecho by mutableStateOf<LoteHecho?>(null)
+
+    /** [hacer] devuelve el id de la copia y su peso, o null si no valía la pena. Las que alcanzan a terminar se quedan. */
+    fun porLote(tipo: Lote, fotos: List<Medio>, hacer: suspend (Medio) -> Pair<Long, Long>?) {
+        if (tarea?.isActive == true) {
+            Avisos.mostrar("Espera a que termine lo que se está haciendo")
+            return
+        }
+        lote = tipo
+        loteHecho = null
+        numero = 1
+        cuantos = fotos.size
+        avance = 0f
+        cierre = null
+        anotar("las fotos que estaba preparando")
+        tarea = alcance.launch {
+            val copias = mutableListOf<Triple<Medio, Long, Long>>()
+            var saltadas = 0
+            var malas = 0
+            try {
+                fotos.forEachIndexed { i, m ->
+                    numero = i + 1
+                    try {
+                        val r = withContext(Dispatchers.Default) { hacer(m) }
+                        if (r == null) saltadas++ else copias += Triple(m, r.first, r.second)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        malas++
+                    } catch (e: OutOfMemoryError) {
+                        malas++
+                    }
+                    avance = (i + 1f) / fotos.size
+                }
+                cierre = "Listo: ${copias.size} ${tipo.listo}"
+            } finally {
+                if (copias.isNotEmpty() || saltadas + malas > 0) loteHecho = LoteHecho(tipo, fotos.size, copias, saltadas, malas)
+                lote = null
+                anotar(null)
+            }
+        }
+        ServicioVideo.empezar(app)
+    }
+
     // ---------- Fotos a video ----------
 
     var creando by mutableStateOf(false)

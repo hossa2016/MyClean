@@ -136,7 +136,7 @@ import kotlin.math.roundToInt
 private enum class Pestana(val texto: String, val icono: ImageVector) {
     // Primero lo que más se usa: sin deslizar solo se ven cuatro o cinco.
     Mejorar("Mejorar", Iconos.magia), Recortar("Recortar", Iconos.recortar), Filtros("Filtros", Iconos.filtros),
-    Borrar("Borrar", Iconos.quitar), Ajustar("Ajustar", Iconos.ajustar), Retrato("Retrato", Iconos.sonrisa),
+    Borrar("Borrar", Iconos.quitar), Ajustar("Ajustar", Iconos.ajustar), Zona("Zona", Iconos.zona), Retrato("Retrato", Iconos.sonrisa),
     Fondo("Fondo", Iconos.persona), Efectos("Efectos", Iconos.destello), Colores("Colores", Iconos.paleta),
     Manchas("Manchas", Iconos.borrador), Texto("Texto", Iconos.texto), Dibujar("Dibujar", Iconos.lapiz), Tapar("Tapar", Iconos.tapar),
 }
@@ -198,9 +198,9 @@ private val colores = listOf(
 
 private val nombres = colores.zip(listOf("Blanco", "Negro", "Rojo", "Amarillo", "Verde", "Azul", "Rosado")).toMap()
 
-private class Historia {
-    var actual by mutableStateOf(Edicion())
-    private var pasado by mutableStateOf(listOf(Edicion()))
+private class Historia(inicial: Edicion?) {
+    var actual by mutableStateOf(inicial ?: Edicion())
+    private var pasado by mutableStateOf(listOfNotNull(Edicion(), inicial))
     private var futuro by mutableStateOf(emptyList<Edicion>())
     val puedeDeshacer get() = pasado.size > 1
     val puedeRehacer get() = futuro.isNotEmpty()
@@ -260,10 +260,14 @@ fun ElegirParaEditar(medios: List<Medio>, volver: () -> Unit, elegir: (Medio) ->
 // ---------- Editor ----------
 
 @Composable
-fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
+fun Editor(m: Medio, reabierta: Modelo.Reabierta?, alGuardar: () -> Unit, salirDelTodo: () -> Unit) {
     val c = LocalContext.current
     val alcance = rememberCoroutineScope()
-    val h = remember(m.id) { Historia() }
+    val h = remember(m.id) { Historia(reabierta?.edicion) }
+    val cerrar = {
+        Ediciones.borrarBorrador(c)
+        salirDelTodo()
+    }
     val e = h.actual
     var pestana by remember { mutableStateOf(Pestana.Mejorar) }
     var antes by remember { mutableStateOf(false) }
@@ -271,7 +275,7 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
     var guardando by remember { mutableStateOf(false) }
     var guardada by remember { mutableStateOf<Guardada?>(null) }
     var compartiendo by remember { mutableStateOf<Uri?>(null) }
-    var ultimaGuardada by remember { mutableStateOf(Edicion()) }
+    var ultimaGuardada by remember { mutableStateOf(reabierta?.takeIf { !it.sinGuardar }?.edicion ?: Edicion()) }
     var vista by remember { mutableStateOf<ImageBitmap?>(null) }
     var fallo by remember { mutableStateOf(false) }
 
@@ -298,7 +302,7 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
     val taller by produceState<Taller?>(null, m.id) {
         value = withContext(Dispatchers.IO) {
             try {
-                Taller(Taller.abrir(c, m.uri, 1_300_000))
+                Taller(Taller.abrir(c, m.uri, 1_300_000), c = c.applicationContext)
             } catch (x: Exception) {
                 fallo = true
                 null
@@ -325,6 +329,19 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
         }
     }
 
+    // Si Android cierra la app, al volver se ofrece seguir donde iba.
+    LaunchedEffect(e, ultimaGuardada) {
+        if (e == ultimaGuardada) return@LaunchedEffect
+        delay(1200)
+        withContext(Dispatchers.IO) {
+            try {
+                Ediciones.anotarBorrador(c, m, e)
+            } catch (x: Exception) {
+                // Sin espacio: solo se pierde el borrador.
+            }
+        }
+    }
+
     fun intentarSalir() {
         if (h.actual != ultimaGuardada) salir = true else cerrar()
     }
@@ -338,6 +355,7 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
             try {
                 guardada = Taller.guardar(c, m, ed)
                 ultimaGuardada = ed
+                withContext(Dispatchers.IO) { Ediciones.borrarBorrador(c) }
                 alGuardar()
             } catch (x: Exception) {
                 Avisos.mostrar(x.message ?: "No pude guardar la foto")
@@ -389,7 +407,7 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
         }
         trabajar(if (f.mascara == null) "Buscando a la persona…" else "Abriendo la foto…") {
             // Una descarga cortada se descubre aquí, y no al dibujar.
-            if (comprobar) withContext(Dispatchers.IO) { f.foto?.abrir?.invoke(60_000)?.recycle() }
+            if (comprobar) withContext(Dispatchers.IO) { f.foto?.let { Taller.abrir(c, Uri.parse(it.ruta), 60_000).recycle() } }
             if (f.mascara != null) {
                 h.cambiar(h.actual.copy(fondo = f))
                 return@trabajar
@@ -403,11 +421,22 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
         }
     }
     val otraFoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) elegirFondo(h.actual.fondo.copy(modo = ModoFondo.Foto, foto = FotoFondo { n -> Taller.abrir(c.applicationContext, uri, n) }), comprobar = true)
+        if (uri != null) alcance.launch {
+            val ruta = withContext(Dispatchers.IO) {
+                try {
+                    Ediciones.traerFondo(c, uri)
+                } catch (x: Exception) {
+                    null
+                }
+            }
+            if (ruta == null) Avisos.mostrar("No pude abrir esa foto")
+            else elegirFondo(h.actual.fondo.copy(modo = ModoFondo.Foto, foto = FotoFondo(ruta)), comprobar = true)
+        }
     }
 
+    var zona by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pestana) { conserva = if (pestana == Pestana.Zona) true else null }
     LaunchedEffect(pestana, t, e.arreglos, e.giros) {
-        if (pestana != Pestana.Fondo) conserva = null
         val clave = listOf(h.actual.arreglos, h.actual.giros)
         if (pestana != Pestana.Retrato || t == null || caras?.first == clave) return@LaunchedEffect
         val lista = withContext(Dispatchers.Default) {
@@ -482,7 +511,7 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Lienzo(
                     h, t, vista, previa, { barrido.value }, pestana, formas[forma].proporcion, tamano, color, trazoVivo, pintado,
-                    conserva, pestana == Pestana.Efectos && efecto == ENFOQUE && e.efectos.enfoque > 0,
+                    conserva, zona, { zona = it }, pestana == Pestana.Efectos && efecto == ENFOQUE && e.efectos.enfoque > 0,
                     Modifier.fillMaxSize(),
                     alTrazo = { trazoVivo = it },
                     alPintar = { pintado = pintado + it },
@@ -552,6 +581,16 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
                                 if (efecto == ENFOQUE && e.efectos.enfoque > 0) FormaEnfoque(h)
                             }
                             Pestana.Colores -> PanelColores(h, tinta) { tinta = it }
+                            Pestana.Zona -> PanelZona(h, zona, { zona = it }, conserva, { conserva = it }, tamano, { tamano = it }) { fondo ->
+                                trabajar("Buscando a la persona…") {
+                                    val x = withContext(Dispatchers.Default) { Caras.persona(t.arreglada(h.actual), h.actual.giros) }
+                                    if (x.vacia) Avisos.mostrar("No encontré una persona. Píntala con el dedo")
+                                    else {
+                                        h.cambiar(h.actual.copy(zonas = h.actual.zonas + Zona(if (fondo) x.alReves() else x, Ajustes(luz = .2f))))
+                                        zona = h.actual.zonas.lastIndex
+                                    }
+                                }
+                            }
                             Pestana.Recortar -> PanelRecortar(h, t, forma) { forma = it }
                             Pestana.Manchas -> PanelPincel("Toca un grano o una mancha y desaparece", tamano, { tamano = it }, null, {})
                             Pestana.Tapar -> PanelPincel("Pasa el dedo sobre una cara, placa o dato", tamano, { tamano = it }, null, {})
@@ -629,18 +668,20 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
 private fun Lienzo(
     h: Historia, t: Taller, vista: ImageBitmap?, previa: ImageBitmap?, barrido: () -> Float, pestana: Pestana,
     proporcion: Float?, tamano: Float, color: Color, vivo: List<Offset>, pintado: List<Trazo>, conserva: Boolean?,
+    zona: Int, alZona: (Int) -> Unit,
     mueveEnfoque: Boolean, modifier: Modifier, alTrazo: (List<Offset>) -> Unit, alPintar: (Trazo) -> Unit, alElegir: (Int?) -> Unit, alAviso: (String) -> Unit,
 ) {
     val alcance = rememberCoroutineScope()
     val zoom = remember { Zoom() }
     val fila = remember { Mutex() }
+    val zonaViva by rememberUpdatedState(zona)
     var caja by remember { mutableStateOf(IntSize.Zero) }
     val d = LocalDensity.current
     val radio = with(d) { (6 + tamano * 34).dp.toPx() }
     val margen = with(d) { 14.dp.toPx() }
     val cerca = with(d) { 40.dp.toPx() }
     val recortando = pestana == Pestana.Recortar
-    val traza = pestana == Pestana.Tapar || pestana == Pestana.Dibujar || pestana == Pestana.Borrar || (pestana == Pestana.Fondo && conserva != null)
+    val traza = pestana == Pestana.Tapar || pestana == Pestana.Dibujar || pestana == Pestana.Borrar || ((pestana == Pestana.Fondo || pestana == Pestana.Zona) && conserva != null)
     LaunchedEffect(recortando) {
         if (recortando) {
             zoom.escala = 1f
@@ -689,16 +730,27 @@ private fun Lienzo(
     }
 
     fun pintarPersona(puntos: List<Offset>) {
-        if (h.actual.fondo.mascara == null) return
+        val enZona = pestana == Pestana.Zona
+        if (!enZona && h.actual.fondo.mascara == null) return
         val agrega = conserva ?: return
         val fr = FloatArray(puntos.size * 2) { aFoto(puntos[it / 2]).let { o -> if (it % 2 == 0) o.x else o.y } }
         val r = largo(radio)
         alcance.launch {
             // En fila: cada trazo parte de como quedó el anterior, por rápido que se pinte.
             fila.withLock {
-                val ultima = h.actual.fondo.mascara ?: return@withLock
+                val cual = zonaViva
+                val ultima = if (enZona) h.actual.zonas.getOrNull(cual)?.mascara else h.actual.fondo.mascara ?: return@withLock
+                if (ultima == null && !agrega) return@withLock
                 val nueva = withContext(Dispatchers.Default) {
-                    ultima.pintar(fr, r, agrega, Taller.plano(t.arreglada(h.actual), max(ultima.w, ultima.h)))
+                    val guia = Taller.plano(t.arreglada(h.actual), ultima?.let { max(it.w, it.h) } ?: Mascara.LADO)
+                    (ultima ?: Mascara(guia.w, guia.h, FloatArray(guia.w * guia.h))).pintar(fr, r, agrega, guia)
+                }
+                if (enZona) {
+                    val l = h.actual.zonas
+                    // Una zona recién pintada empieza un poco más clara, para que se note dónde quedó.
+                    h.cambiar(h.actual.copy(zonas = if (ultima == null) l + Zona(nueva, Ajustes(luz = .2f)) else l.mapIndexed { i, z -> if (i == cual) z.copy(mascara = nueva) else z }))
+                    if (ultima == null) alZona(l.size)
+                    return@withLock
                 }
                 if (h.actual.fondo.mascara === ultima) h.cambiar(h.actual.copy(fondo = h.actual.fondo.copy(mascara = nueva)))
             }
@@ -753,7 +805,7 @@ private fun Lienzo(
                 val cerrado = puntos.size > 8 && lado > radio * 3 && (puntos.first() - puntos.last()).getDistance() < max(radio * 2, lado * .2f)
                 alPintar(Trazo(puntos.map { aFoto(it) }, largo(radio * 2), 0, cerrado))
             }
-            Pestana.Fondo -> if (traza && puntos.isNotEmpty()) pintarPersona(puntos)
+            Pestana.Fondo, Pestana.Zona -> if (traza && puntos.isNotEmpty()) pintarPersona(puntos)
             else -> h.fijar()
         }
     }
@@ -957,9 +1009,22 @@ private fun Lienzo(
             if (vivo.isNotEmpty()) pintar(vivo, radio * 2, false)
         }
         // Mientras se corrige el contorno, lo que es fondo se ve rojo.
-        val mascara = h.actual.fondo.mascara
-        if (caja != IntSize.Zero && pestana == Pestana.Fondo && conserva != null && mascara != null) {
-            val velo = remember(mascara) {
+        // En una zona, lo pintado se muestra un momento y se quita, para dejar ver el cambio.
+        val enZona = pestana == Pestana.Zona
+        val mascara = if (enZona) h.actual.zonas.getOrNull(zona)?.mascara else h.actual.fondo.mascara
+        var asomar by remember { mutableStateOf(false) }
+        LaunchedEffect(mascara, vivo.isEmpty(), enZona) {
+            asomar = enZona
+            if (enZona && vivo.isEmpty()) {
+                delay(900)
+                asomar = false
+            }
+        }
+        if (caja != IntSize.Zero && (pestana == Pestana.Fondo && conserva != null || asomar) && mascara != null) {
+            val velo = remember(mascara, enZona) {
+                if (enZona) Bitmap.createBitmap(
+                    IntArray(mascara.w * mascara.h) { (mascara.a[it] * 130).toInt().shl(24) or 0x3ECF8E }, mascara.w, mascara.h, Bitmap.Config.ARGB_8888,
+                ) else
                 Bitmap.createBitmap(
                     IntArray(mascara.w * mascara.h) { ((1 - mascara.a[it]) * 120).toInt().shl(24) or 0xFF5A5F }, mascara.w, mascara.h,
                     Bitmap.Config.ARGB_8888,
@@ -1175,8 +1240,43 @@ private fun PanelFiltros(h: Historia, t: Taller) {
 }
 
 @Composable
+private fun PanelZona(
+    h: Historia, cual: Int, elegir: (Int) -> Unit, conserva: Boolean?, cambiarPincel: (Boolean?) -> Unit,
+    tamano: Float, cambiar: (Float) -> Unit, automatica: (Boolean) -> Unit,
+) {
+    val zonas = h.actual.zonas
+    var perilla by remember { mutableIntStateOf(0) }
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        itemsIndexed(zonas) { i, _ -> FilterChip(i == cual, { elegir(i) }, { LetraContenida { Text("Zona ${i + 1}", maxLines = 1) } }) }
+        if (zonas.isNotEmpty()) item { FilterChip(cual >= zonas.size, {
+            elegir(zonas.size)
+            cambiarPincel(true)
+        }, { LetraContenida { Text("Nueva", maxLines = 1) } }) }
+        item { TextButton(onClick = { automatica(false) }) { LetraContenida { Text("La persona", maxLines = 1) } } }
+        item { TextButton(onClick = { automatica(true) }) { LetraContenida { Text("El fondo", maxLines = 1) } } }
+        if (cual in zonas.indices) item {
+            BotonIcono(Iconos.basura, "Quitar la zona ${cual + 1}", {
+                h.cambiar(h.actual.copy(zonas = zonas.filterIndexed { i, _ -> i != cual }))
+                elegir(max(0, cual - 1))
+            })
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        for ((nombre, agrega) in listOf("Pintar" to true, "Borrar" to false)) FilterChip(
+            conserva == agrega, { cambiarPincel(if (conserva == agrega) null else agrega) }, { LetraContenida { Text(nombre, maxLines = 1) } },
+        )
+        Slider(tamano, cambiar, Modifier.weight(1f), descripcion = "Tamaño del pincel")
+    }
+    val z = zonas.getOrNull(cual)
+    if (z == null) Apagado("Pinta con el dedo la parte que quieres cambiar: el cielo, una cara, un rincón oscuro")
+    else PanelPerillas(perillas.take(6), z.ajustes, perilla, { perilla = it }, { h.fijar() }, ayuda = false) { a ->
+        h.actual = h.actual.copy(zonas = h.actual.zonas.mapIndexed { i, x -> if (i == cual) x.copy(ajustes = a) else x })
+    }
+}
+
+@Composable
 private fun <T> PanelPerillas(
-    lista: List<Perilla<T>>, actual: T, cual: Int, elegir: (Int) -> Unit, alSoltar: () -> Unit, poner: (T) -> Unit,
+    lista: List<Perilla<T>>, actual: T, cual: Int, elegir: (Int) -> Unit, alSoltar: () -> Unit, ayuda: Boolean = true, poner: (T) -> Unit,
 ) {
     val p = lista[cual]
     // El control puede llegar después de un cambio que aún no se ha dibujado: se parte siempre de lo último.
@@ -1225,7 +1325,7 @@ private fun <T> PanelPerillas(
         // Cerca del centro se pega al cero, para poder volver sin afinar el pulso.
         poner(p.poner(ultimo, if (abs(v) < .04f) 0f else v))
     }
-    Apagado(p.ayuda)
+    if (ayuda) Apagado(p.ayuda)
 }
 
 @Composable

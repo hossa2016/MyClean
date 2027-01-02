@@ -296,7 +296,9 @@ private fun LazyListScope.crear(modelo: Modelo) {
             Loseta(Iconos.rejilla, Tonos.apps, "Collage", "De 2 a 6 fotos", Pantalla.Collage),
             Loseta(Iconos.documento, Tonos.videos, "Fotos a PDF", "Recibos y papeles", Pantalla.Pdf),
             Loseta(Iconos.tijeras, Tonos.fotos, "Recortar video", "O sacar una foto", Pantalla.Cortar),
-            Loseta(Iconos.comprimir, Tonos.apps, "Comprimir", "Videos livianos", Pantalla.Comprimir),
+            Loseta(Iconos.comprimir, Tonos.apps, "Achicar videos", "Pesan menos", Pantalla.Comprimir),
+            Loseta(Iconos.filtros, Tonos.fotos, "Varias fotos", "El mismo estilo", Pantalla.Varias),
+            Loseta(Iconos.galeria, Tonos.videos, "Achicar fotos", "Pesan menos", Pantalla.FotosLivianas),
         )
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             lista.chunked(2).forEach { par ->
