@@ -2,7 +2,7 @@ name: Probar en Android virtual
 
 on:
   push:
-    branches: [pruebas]
+    branches: [pruebas, siguiente]
 
 permissions:
   contents: read
@@ -73,4 +73,4 @@ jobs:
           gh run download ${{ github.run_id }} -R ${{ github.repository }} -n salida -D salida && cd salida
           git init -q && git checkout -q -b capturas
           git add -A && git -c user.name=pruebas -c user.email=pruebas@local commit -qm capturas --allow-empty
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" capturas
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" "HEAD:refs/heads/capturas-$GITHUB_REF_NAME"
