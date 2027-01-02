@@ -733,7 +733,9 @@ frescos()
             Thread.sleep(1500)
             tocar("Marcar")
             tocar("Devolver a la galería")
-            exigir("tras devolver", d.wait(Until.hasObject(By.textStartsWith("1 guardada")), 8000))
+            val volvio = d.wait(Until.hasObject(By.textStartsWith("1 guardada")), 15000)
+            if (!volvio) anotar("  a la vista: ${d.findObjects(By.textContains("")).map { it.text }} ; en la carpeta ${enModelo { it.escondidas?.size }}")
+            exigir("tras devolver", volvio)
             d.pressBack()
             Thread.sleep(800)
             d.executeShellCommand("locksettings clear --old 1234")
@@ -1076,7 +1078,7 @@ frescos()
 
     /** Corre la barra de herramientas hasta que aparezca la que se busca. */
     private fun herramienta(n: String) {
-        for (k in 0..7) {
+        for (k in 0..13) {
             frescos()
             val o = d.findObjects(By.text(n)).maxByOrNull { it.visibleBounds.centerY() }
             val y = d.displayHeight * 92 / 100

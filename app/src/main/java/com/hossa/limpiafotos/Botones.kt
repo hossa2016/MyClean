@@ -435,7 +435,7 @@ fun AlertDialog(
     }
 }
 
-/** Avisos de toda la app. Van arriba, para no tapar los botones, y duran según lo que haya que leer. */
+/** Avisos de toda la app. Van bajo la barra de arriba, dejan pasar los toques y duran según lo que haya que leer. */
 object Avisos {
     var texto by mutableStateOf<String?>(null)
         private set
@@ -465,7 +465,6 @@ fun CapaAvisos(modifier: Modifier) {
             t ?: ultimo,
             Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp))
                 .background(Color(0xF2121A18)).cristal(RoundedCornerShape(22.dp))
-                .clickable(onClickLabel = "Cerrar aviso") { Avisos.cerrar() }
                 .semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 18.dp, vertical = 14.dp),
             color = Color.White, fontWeight = FontWeight.Medium,
         )

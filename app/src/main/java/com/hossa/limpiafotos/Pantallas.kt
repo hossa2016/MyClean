@@ -300,7 +300,7 @@ fun Aplicacion(
         )
     }
     modelo.interrumpido?.let { que -> Interrumpido(que) { modelo.interrumpido = null } }
-    Box(Modifier.fillMaxSize()) { CapaAvisos(Modifier.align(Alignment.TopCenter).statusBarsPadding()) }
+    Box(Modifier.fillMaxSize()) { CapaAvisos(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp)) }
 }
 
 /** Si la foto es una copia hecha aquí, ofrece volver a sus pasos: cambiar solo el texto o quitar un filtro. */
