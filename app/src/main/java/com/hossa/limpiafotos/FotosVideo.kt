@@ -582,7 +582,7 @@ private fun OrdenFotos(
             }
         }
     }
-    Apagado("Mantén presionada una foto y arrástrala para cambiarla de lugar.")
+    Apagado("Mantén presionada una foto para moverla.")
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         BotonIcono(Iconos.volver, "Mover antes la foto ${cual + 1}", { mover(cual, cual - 1) }, enabled = cual > 0)
         BotonIcono(Iconos.adelante, "Mover después la foto ${cual + 1}", { mover(cual, cual + 1) }, enabled = cual < fotos.lastIndex)
