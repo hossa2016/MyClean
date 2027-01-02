@@ -127,10 +127,12 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
     val esperando = (paso == Paso.Copias && modelo.duplicadas.isEmpty() || paso == Paso.Borrosas && modelo.borrosas.isEmpty()) && comparando
     val terminado = paso != null && (!hay(paso) || paso == Paso.WhatsApp && modelo.vioWhatsApp)
 
+    val marcarTodo = paso == Paso.Capturas && capturas.isNotEmpty() && modelo.marcadasEn(Pantalla.Capturas).isEmpty()
     Marco(
-        "Limpieza", salir,
+        // Con dos botones arriba el título no cabe, y el paso ya trae el suyo.
+        if (marcarTodo) "" else "Limpieza", salir,
         acciones = {
-            if (paso == Paso.Capturas && capturas.isNotEmpty() && modelo.marcadasEn(Pantalla.Capturas).isEmpty()) {
+            if (marcarTodo) {
                 TextButton(onClick = { modelo.marcarTodas(Pantalla.Capturas, capturas) }) { Text("Marcar todo") }
             }
             if (paso != null && !terminado) TextButton(onClick = seguir) { Text("Saltar") }

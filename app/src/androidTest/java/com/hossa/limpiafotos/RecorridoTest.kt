@@ -1103,17 +1103,17 @@ frescos()
         ir(Pantalla.Inicio)
         val o = medio("zona_prueba.jpg")!!
         enModelo { it.editando = o }
-        d.wait(Until.hasObject(By.text("Mejorar foto")), 10000)
+        sale("Mejorar foto", 10000)
         herramienta("Zona")
         foto("Z1_zona")
         d.swipe(d.displayWidth * 24 / 100, d.displayHeight * 34 / 100, d.displayWidth * 40 / 100, d.displayHeight * 34 / 100, 40)
-        exigir("pintar crea una zona", d.wait(Until.hasObject(By.text("Zona 1")), 8000))
+        exigir("pintar crea una zona", sale("Zona 1", 8000))
         d.takeScreenshot(File(dir, "Z2_pintada.png"), 0.5f, 90)
         Thread.sleep(1500)
         subir("Luz")
         foto("Z3_aclarada")
         tocar("El fondo")
-        exigir("y el fondo queda como otra", d.wait(Until.hasObject(By.text("Zona 2")), 30000))
+        exigir("y el fondo queda como otra", sale("Zona 2", 30000))
         Thread.sleep(1500)
         subir("Luz")
         Thread.sleep(1000)
@@ -1123,7 +1123,7 @@ frescos()
         val borrador = Ediciones.leerBorrador(c)
         exigir("el borrador guarda las zonas", borrador?.edicion?.zonas?.size == 2 && borrador.original == o.uri.toString())
         tocar("Guardar")
-        d.wait(Until.hasObject(By.text("Foto guardada")), 60000)
+        sale("Foto guardada", 60000)
         tocar("Listo")
         Thread.sleep(3500)
         exigir("al salir no queda borrador", Ediciones.leerBorrador(c) == null)
@@ -1134,12 +1134,12 @@ frescos()
             exigir("el fondo se aclaró más que la cara", verde(copia.uri, .6f, .1f) - verde(o.uri, .6f, .1f) > 8 + verde(copia.uri, .43f, .25f) - verde(o.uri, .43f, .25f))
             // Reabrir: vuelve a la original con sus pasos.
             enModelo { it.editando = copia }
-            exigir("ofrece seguir con sus pasos", d.wait(Until.hasObject(By.text("Esta foto la editaste aquí")), 8000))
+            exigir("ofrece seguir con sus pasos", sale("Esta foto la editaste aquí", 8000))
             foto("Z5_reabrir")
             tocar("Seguir con sus pasos")
-            d.wait(Until.hasObject(By.text("Mejorar foto")), 10000)
+            sale("Mejorar foto", 10000)
             herramienta("Zona")
-            exigir("y trae las dos zonas", d.wait(Until.hasObject(By.text("Zona 2")), 5000))
+            exigir("y trae las dos zonas", sale("Zona 2", 5000))
             exigir("desde la original", enModelo { it.editando?.id } == o.id)
             d.pressBack()
             Thread.sleep(1200)
@@ -1148,7 +1148,7 @@ frescos()
         // Edición interrumpida.
         Ediciones.anotarBorrador(c, o, Edicion(filtro = Filtro.Drama))
         enModelo { it.borrador = o to Ediciones.leerBorrador(c)!!.edicion }
-        exigir("ofrece la edición interrumpida", d.wait(Until.hasObject(By.text("Quedó una edición sin guardar")), 5000))
+        exigir("ofrece la edición interrumpida", sale("Quedó una edición sin guardar", 5000))
         foto("Z6_borrador")
         tocar("Descartar")
         Thread.sleep(600)
@@ -1164,7 +1164,7 @@ frescos()
         foto("L1_varias")
         val antes = enModelo { m -> m.medios.count { Taller.MARCA in it.nombre } }!!
         tocar("Aplicar a 3")
-        exigir("edita las tres", d.wait(Until.hasObject(By.text("3 editadas")), 120000))
+        exigir("edita las tres", sale("3 editadas", 120000))
         foto("L2_listas")
         Thread.sleep(2500)
         exigir("y quedan tres copias nuevas", enModelo { m -> m.medios.count { Taller.MARCA in it.nombre } } == antes + 3)
@@ -1212,6 +1212,17 @@ frescos()
         Thread.sleep(3500)
         exigir("las dos cambian de carpeta", enModelo { m -> m.medios.filter { it.id in ids }.let { l -> l.size == 2 && l.all { it.carpeta == "Pictures/Familia Prueba/" } } })
         exigir("y no quedan pendientes", enModelo { it.mudanzas.isEmpty() })
+    }
+
+    /** Espera un texto releyendo la pantalla: a veces Android entrega una copia vieja. */
+    private fun sale(t: String, ms: Long): Boolean {
+        val fin = System.nanoTime() + ms * 1_000_000
+        do {
+            frescos()
+            if (d.hasObject(By.text(t))) return true
+            Thread.sleep(300)
+        } while (System.nanoTime() < fin)
+        return false
     }
 
     /** Corre la barra de herramientas hasta que aparezca la que se busca. */
