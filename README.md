@@ -9,6 +9,10 @@ App personal para liberar espacio en un teléfono Android (11 o superior).
 - Retrato: piel, ojeras, luz en la cara, ojos, dientes y labios, sin cambiar las facciones.
 - Fondo: desenfocar, blanco y negro, color, otra foto o transparente (PNG), con pincel para corregir el contorno.
 - Efectos, color por color, 23 filtros y estilos propios para repetir en otras fotos.
+- Zona: ajustar solo una parte, pintándola con el dedo, o solo la persona o el fondo.
+- Reabrir una foto editada en Iris con todos sus pasos, y recuperar una edición que quedó a medias.
+- Varias fotos: el mismo estilo para 2 a 50, corrigiendo la luz de cada una.
+- Achicar fotos: copias más livianas; el original se queda hasta que tú lo quites.
 - Crear: collage, fotos a PDF, fotos a video, recortar videos y sacar una foto de un video.
 - Fotos a video: de 2 a 50 fotos en MP4 de 1080p (vertical, cuadrado u horizontal), con movimiento, paso suave, título y una canción del teléfono. Se guarda en Movies/Iris.
 - Carpeta privada: fotos cifradas que se abren con huella. Al desinstalar la app se pierden, salvo que hagas la copia con contraseña y la guardes fuera del teléfono.
@@ -23,7 +27,7 @@ App personal para liberar espacio en un teléfono Android (11 o superior).
 - Comprimir videos: crea una copia liviana y conserva el original hasta que tú lo quites.
 - WhatsApp, apps sin usar, mapa de espacio, lo liberado por mes y recordatorio semanal.
 - Capturas de pantalla y videos, ordenados para limpiar rápido.
-- Revisar deslizando: izquierda quita, derecha conserva. Se puede hacer por grupos: capturas, WhatsApp o un mes.
+- Revisar deslizando: izquierda quita, derecha conserva, arriba mueve a una carpeta. Se puede hacer por grupos: capturas, WhatsApp o un mes.
 - Orden por tamaño, fecha, nombre o duración.
 - Archivos pesados: todos los archivos de más de 100 KB. Van a una papelera propia por 30 días.
 - Batería y datos: datos móviles, Wi-Fi, tiempo en pantalla y en segundo plano de cada app (no es el porcentaje de batería).

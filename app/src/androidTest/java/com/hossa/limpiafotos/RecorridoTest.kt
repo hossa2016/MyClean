@@ -498,6 +498,12 @@ frescos()
             SinGuardar.que = null
             it.editando = null
         }
+        paso("nuevas 3.3") { nuevas33() }
+        enModelo {
+            SinGuardar.que = null
+            it.editando = null
+            it.borrador = null
+        }
         paso("parecidas") {
             ir(Pantalla.Parecidas)
             tocar("Dejar la mejor")
@@ -1074,6 +1080,134 @@ frescos()
             Thread.sleep(400)
         }
         fallos += "no bajé hasta «$t»"
+    }
+
+    private fun nuevas33() {
+        val b = android.graphics.BitmapFactory.decodeStream(InstrumentationRegistry.getInstrumentation().context.assets.open("retrato.jpg"))
+        fun poner(n: String) = Taller.escribir(c, n, "Pictures/Iris/", System.currentTimeMillis(), b, null, false, 100)
+        poner("zona_prueba")
+        poner("pesada_prueba")
+        enModelo { it.recargar() }
+        Thread.sleep(3000)
+        fun medio(n: String) = enModelo { m -> m.medios.firstOrNull { it.nombre == n } }
+        fun verde(u: android.net.Uri, x: Float, y: Float): Int {
+            val f = Taller.abrir(c, u, 400_000)
+            var t = 0
+            for (i in -3..3) for (j in -3..3) t += Color.green(f.getPixel((f.width * x).toInt() + i, (f.height * y).toInt() + j))
+            return t / 49
+        }
+
+        // Zona: aclarar solo una parte.
+        ir(Pantalla.Inicio)
+        val o = medio("zona_prueba.jpg")!!
+        enModelo { it.editando = o }
+        d.wait(Until.hasObject(By.text("Mejorar foto")), 10000)
+        herramienta("Zona")
+        foto("Z1_zona")
+        d.swipe(d.displayWidth * 24 / 100, d.displayHeight * 34 / 100, d.displayWidth * 40 / 100, d.displayHeight * 34 / 100, 40)
+        exigir("pintar crea una zona", d.wait(Until.hasObject(By.text("Zona 1")), 8000))
+        d.takeScreenshot(File(dir, "Z2_pintada.png"), 0.5f, 90)
+        Thread.sleep(1500)
+        subir("Luz")
+        foto("Z3_aclarada")
+        tocar("El fondo")
+        exigir("y el fondo queda como otra", d.wait(Until.hasObject(By.text("Zona 2")), 30000))
+        Thread.sleep(1500)
+        foto("Z4_fondo")
+        // Borrador: lo que se recuperaría si Android cerrara la app ahora.
+        Thread.sleep(2500)
+        val borrador = Ediciones.leerBorrador(c)
+        exigir("el borrador guarda las zonas", borrador?.edicion?.zonas?.size == 2 && borrador.original == o.uri.toString())
+        tocar("Guardar")
+        d.wait(Until.hasObject(By.text("Foto guardada")), 60000)
+        tocar("Listo")
+        Thread.sleep(3500)
+        exigir("al salir no queda borrador", Ediciones.leerBorrador(c) == null)
+        val copia = medio("zona_prueba_editada.jpg")
+        exigir("la copia está en la galería", copia != null)
+        if (copia != null) {
+            anotar("  fondo: antes ${verde(o.uri, .6f, .1f)}, después ${verde(copia.uri, .6f, .1f)}; cara: ${verde(o.uri, .43f, .25f)}, ${verde(copia.uri, .43f, .25f)}")
+            exigir("el fondo se aclaró más que la cara", verde(copia.uri, .6f, .1f) - verde(o.uri, .6f, .1f) > 8 + verde(copia.uri, .43f, .25f) - verde(o.uri, .43f, .25f))
+            // Reabrir: vuelve a la original con sus pasos.
+            enModelo { it.editando = copia }
+            exigir("ofrece seguir con sus pasos", d.wait(Until.hasObject(By.text("Esta foto la editaste aquí")), 8000))
+            foto("Z5_reabrir")
+            tocar("Seguir con sus pasos")
+            d.wait(Until.hasObject(By.text("Mejorar foto")), 10000)
+            herramienta("Zona")
+            exigir("y trae las dos zonas", d.wait(Until.hasObject(By.text("Zona 2")), 5000))
+            exigir("desde la original", enModelo { it.editando?.id } == o.id)
+            d.pressBack()
+            Thread.sleep(1200)
+            exigir("sin cambios sale sin preguntar", enModelo { it.editando == null })
+        }
+        // Edición interrumpida.
+        Ediciones.anotarBorrador(c, o, Edicion(filtro = Filtro.Drama))
+        enModelo { it.borrador = o to Ediciones.leerBorrador(c)!!.edicion }
+        exigir("ofrece la edición interrumpida", d.wait(Until.hasObject(By.text("Quedó una edición sin guardar")), 5000))
+        foto("Z6_borrador")
+        tocar("Descartar")
+        Thread.sleep(600)
+        exigir("descartar la borra", Ediciones.leerBorrador(c) == null)
+
+        // Varias a la vez.
+        ir(Pantalla.Varias)
+        elegirFotos(3)
+        tocar("Seguir")
+        Thread.sleep(4000)
+        tocar("Vivo")
+        Thread.sleep(1500)
+        foto("L1_varias")
+        val antes = enModelo { m -> m.medios.count { Taller.MARCA in it.nombre } }!!
+        tocar("Aplicar a 3")
+        exigir("edita las tres", d.wait(Until.hasObject(By.text("3 editadas")), 120000))
+        foto("L2_listas")
+        Thread.sleep(2500)
+        exigir("y quedan tres copias nuevas", enModelo { m -> m.medios.count { Taller.MARCA in it.nombre } } == antes + 3)
+        tocar("Listo")
+
+        // Achicar fotos.
+        val pesada = medio("pesada_prueba.jpg")!!
+        val k = Compresor.de(c.applicationContext as android.app.Application)
+        ir(Pantalla.FotosLivianas)
+        Thread.sleep(1200)
+        foto("L3_achicar")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            k.porLote(Lote.Achicar, listOf(pesada)) { achicarUna(c, it, CalidadFoto.Media) }
+        }
+        val t0 = System.nanoTime()
+        while (k.trabajando && System.nanoTime() - t0 < 60e9) Thread.sleep(200)
+        val r = k.loteHecho
+        anotar("  achicada: ${pesada.peso} -> ${r?.copias?.firstOrNull()?.third}")
+        exigir("la copia pesa bastante menos", r != null && r.copias.size == 1 && r.copias[0].third < pesada.peso * 3 / 4)
+        Thread.sleep(3000)
+        foto("L4_achicada")
+        tocar("Originales a la papelera")
+        permitir()
+        Thread.sleep(2500)
+        exigir("el original se va y la liviana queda", medio("pesada_prueba.jpg") == null && medio("pesada_prueba_liviana.jpg") != null)
+        tocar("Listo")
+
+        // Mover a una carpeta desde Deslizar.
+        ir(Pantalla.Deslizar)
+        Thread.sleep(1500)
+        foto("D1_deslizar")
+        tocar("↑ Mover a")
+        d.wait(Until.findObject(By.clazz("android.widget.EditText")), 5000).text = "Familia Prueba"
+        Thread.sleep(600)
+        foto("D2_carpetas")
+        tocar("Usar carpeta nueva")
+        Thread.sleep(800)
+        tocar("A Familia Prueba")
+        Thread.sleep(800)
+        foto("D3_por_mover")
+        val ids = enModelo { it.mudanzas.keys.toList() }!!
+        exigir("dos esperando", ids.size == 2)
+        tocar("Mover 2 fotos")
+        permitir()
+        Thread.sleep(3500)
+        exigir("las dos cambian de carpeta", enModelo { m -> m.medios.filter { it.id in ids }.let { l -> l.size == 2 && l.all { it.carpeta == "Pictures/Familia Prueba/" } } })
+        exigir("y no quedan pendientes", enModelo { it.mudanzas.isEmpty() })
     }
 
     /** Corre la barra de herramientas hasta que aparezca la que se busca. */
