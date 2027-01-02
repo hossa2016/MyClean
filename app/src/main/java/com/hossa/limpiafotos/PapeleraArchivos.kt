@@ -69,9 +69,29 @@ class PapeleraArchivos(private val raices: List<File>) {
 
     /** Quita lo que lleva más de 30 días, igual que la papelera de Android. */
     fun vigentes(ahora: Long): List<EnPapelera> {
+        if (relojRaro(ahora)) return lista()
         val (viejos, siguen) = lista().partition { ahora - it.fecha > 30L * 86_400_000 }
         viejos.forEach { borrar(it) }
         return siguen
+    }
+
+    /**
+     * Si la fecha salta más de un mes de golpe, puede que el teléfono tenga mal la hora. Solo se cree cuando se
+     * mantiene tres días; mientras tanto no se borra nada.
+     */
+    private fun relojRaro(ahora: Long): Boolean {
+        val raiz = raices.firstOrNull()?.let { carpeta(it) }?.takeIf { it.isDirectory } ?: return false
+        val f = File(raiz, ".reloj")
+        return try {
+            val (ultimo, salto) = f.takeIf { it.exists() }?.readText()?.split(',')?.map { it.toLong() } ?: listOf(ahora, 0L)
+            val dia = 86_400_000L
+            val nuevo = if (ahora - ultimo > 35 * dia || ahora < ultimo - dia) ahora else salto
+            f.writeText("$ahora,${if (nuevo > 0 && ahora - nuevo > 3 * dia) 0 else nuevo}")
+            nuevo > 0 && ahora - nuevo in -dia..3 * dia
+        } catch (e: Exception) {
+            f.delete()
+            false
+        }
     }
 
     fun caducar(ahora: Long) {

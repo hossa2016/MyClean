@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import android.content.Intent
 import android.text.format.DateUtils
 import android.text.format.Formatter
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -154,13 +153,14 @@ fun Aplicacion(
     var ampliada by remember { mutableStateOf<Vista?>(null) }
     var porEsconder by remember { mutableStateOf<List<Medio>?>(null) }
     var vaciando by remember { mutableStateOf(false) }
+    var vaciandoViejas by remember { mutableStateOf(false) }
     val pedirEsconder = { l: List<Medio> -> if (l.isNotEmpty()) porEsconder = l }
     LaunchedEffect(modelo.pantalla) { ampliada = null }
     val posiciones = List(Seccion.entries.size) { rememberLazyListState() }
 
     LaunchedEffect(modelo.mensaje) {
         modelo.mensaje?.let {
-            Toast.makeText(contexto, it, Toast.LENGTH_LONG).show()
+            Avisos.mostrar(it)
             modelo.mensaje = null
         }
     }
@@ -181,7 +181,10 @@ fun Aplicacion(
     ) { if (modelo.pantalla != Pantalla.Inicio) modelo.atras() else modelo.seccion = Seccion.Limpiar }
 
     val destino = Destino(modelo.pantalla, modelo.editando, modelo.cortandoVideo)
-    CompositionLocalProvider(LocalEsconder provides pedirEsconder, LocalVaciar provides { vaciando = true }) { AnimatedContent(
+    CompositionLocalProvider(LocalEsconder provides pedirEsconder, LocalVaciar provides { viejas: Boolean ->
+        vaciandoViejas = viejas
+        vaciando = true
+    }) { AnimatedContent(
         destino,
         transitionSpec = {
             // Entrar acerca la pantalla nueva; volver al inicio la aleja.
@@ -217,25 +220,30 @@ fun Aplicacion(
         )
     }
     if (vaciando) {
-        val n = modelo.papelera.size + modelo.archivosTirados.size
+        val fotos = modelo.papelera.filter { !vaciandoViejas || !it.recienTirada }
+        val hace7 = System.currentTimeMillis() - 7L * 86_400_000
+        val archivos = modelo.archivosTirados.filter { !vaciandoViejas || it.fecha < hace7 }
+        val n = fotos.size + archivos.size
+        val nuevas = fotos.count { it.recienTirada } + archivos.count { it.fecha >= hace7 }
         AlertDialog(
             onDismissRequest = { vaciando = false },
             title = { Text("¿Vaciar la papelera?") },
             text = {
                 Text(
                     "Se borran para siempre ${cuantos(n, "elemento", "elementos")}, " +
-                        "${peso(modelo.papelera.total() + modelo.archivosTirados.sumOf { it.peso })}. Esto ya no se puede deshacer.",
+                        "${peso(fotos.total() + archivos.sumOf { it.peso })}. Esto ya no se puede deshacer." +
+                        if (nuevas == 0) "" else "\n\nOjo: ${cuantos(nuevas, "entró", "entraron")} a la papelera esta semana.",
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     vaciando = false
-                    if (modelo.archivosTirados.isNotEmpty()) modelo.borrarArchivos(modelo.archivosTirados)
-                    if (modelo.papelera.isNotEmpty()) {
-                        modelo.marcarTodas(Pantalla.Papelera, modelo.papelera)
+                    if (archivos.isNotEmpty()) modelo.borrarArchivos(archivos)
+                    if (fotos.isNotEmpty()) {
+                        modelo.marcarTodas(Pantalla.Papelera, fotos)
                         pedir(Pantalla.Papelera, Accion.Borrar)
                     }
-                }, colors = textoRojo()) { Text("Borrar todo") }
+                }, colors = textoRojo()) { Text(if (vaciandoViejas) "Borrar" else "Borrar todo") }
             },
             dismissButton = { TextButton(onClick = { vaciando = false }) { Text("Cancelar") } },
         )
@@ -268,6 +276,35 @@ fun Aplicacion(
         BackHandler { modelo.liberado = null }
         Celebracion(b) { modelo.liberado = null }
     }
+    modelo.interrumpido?.let { que -> Interrumpido(que) { modelo.interrumpido = null } }
+    Box(Modifier.fillMaxSize()) { CapaAvisos(Modifier.align(Alignment.TopCenter).statusBarsPadding()) }
+}
+
+/** Algunos teléfonos, sobre todo Xiaomi, cierran lo que trabaja en segundo plano: se explica cómo evitarlo. */
+@Composable
+private fun Interrumpido(que: String, cerrar: () -> Unit) {
+    val c = LocalContext.current
+    AlertDialog(
+        onDismissRequest = cerrar,
+        title = { Text("Quedó a medias") },
+        text = {
+            Text(
+                "El teléfono cerró Iris antes de terminar $que. No quedó ningún archivo dañado y tus originales están igual.\n\n" +
+                    "Para que no vuelva a pasar, en los ajustes de Iris activa «Inicio automático» y en batería elige «Sin restricciones».",
+            )
+        },
+        confirmButton = {
+            Button(onClick = {
+                cerrar()
+                abrir(
+                    c, android.content.Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", c.packageName, null),
+                    ), "Búscalo en Ajustes, Aplicaciones, Iris",
+                )
+            }) { Text("Abrir ajustes") }
+        },
+        dismissButton = { TextButton(onClick = cerrar) { Text("Entendido") } },
+    )
 }
 
 private data class Destino(val pantalla: Pantalla, val editando: Medio?, val cortando: Medio?) {
@@ -314,7 +351,7 @@ private fun Contenido(
             val vaciar = LocalVaciar.current
             val cambiar: @Composable () -> Unit = {
                 if (modelo.marcadasEn(p).isEmpty() && modelo.papelera.size + modelo.archivosTirados.size > 0) BotonBorrar(
-                    "Vaciar todo · ${peso(modelo.papelera.total() + modelo.archivosTirados.sumOf { it.peso })}", vaciar,
+                    "Vaciar todo · ${peso(modelo.papelera.total() + modelo.archivosTirados.sumOf { it.peso })}", { vaciar(false) },
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), !modelo.preparando,
                 )
                 Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -361,7 +398,8 @@ fun sinPreguntas(c: android.content.Context) = Build.VERSION.SDK_INT >= 31 && an
 
 /** Lo mismo desde cualquier pantalla, sin pasarlo de una en una. */
 val LocalEsconder = staticCompositionLocalOf<(List<Medio>) -> Unit> { {} }
-val LocalVaciar = staticCompositionLocalOf<() -> Unit> { {} }
+/** true: solo lo que lleva más de una semana en la papelera. */
+val LocalVaciar = staticCompositionLocalOf<(Boolean) -> Unit> { {} }
 
 /** Explica qué implica esconder, y que sin el permiso de ubicación se perdería el lugar. */
 @Composable
@@ -477,7 +515,7 @@ private fun Mas(modelo: Modelo, p: Pantalla, elegidas: List<Medio>) {
     val fotos = elegidas.none { it.esVideo }
     Box {
         BotonIcono(Iconos.puntos, "Más opciones", { abierto = true }, lado = 50.dp)
-        DropdownMenu(abierto, { abierto = false }) {
+        Menu(abierto, { abierto = false }) {
             @Composable
             fun opcion(icono: ImageVector, texto: String, hacer: () -> Unit) = DropdownMenuItem(
                 { Text(texto) },
@@ -519,7 +557,7 @@ fun Ordenar(actual: Criterio, opciones: List<Criterio>, elegir: (Criterio) -> Un
             Text(actual.texto)
             Icon(Icons.Filled.ArrowDropDown, contentDescription = "Cambiar orden")
         }
-        DropdownMenu(expanded = abierto, onDismissRequest = { abierto = false }) {
+        Menu(abierto, { abierto = false }) {
             opciones.forEach { c ->
                 DropdownMenuItem(
                     text = { Text(c.texto) },
@@ -566,7 +604,7 @@ private fun Cuadricula(
                 val todas = ids.size == lista.size
                 TextButton(onClick = {
                     if (todas) modelo.desmarcarTodas(p) else modelo.marcarTodas(p, lista)
-                }) { Text(if (todas) "Ninguna" else "Todas") }
+                }) { Text(if (todas) "Ninguna" else "Marcar todo") }
             }
         },
         abajo = { BarraBorrar(modelo, p, lista, ejecutar) },
@@ -633,7 +671,7 @@ private fun Grupos(
         volver = modelo::atras,
         acciones = {
             if (ids.isNotEmpty()) TextButton(onClick = { modelo.desmarcarTodas(p) }) { Text("Ninguna") }
-            else if (p == Pantalla.Duplicadas && grupos.isNotEmpty()) TextButton(onClick = { modelo.marcarCopias() }) { Text("Todas") }
+            else if (p == Pantalla.Duplicadas && grupos.isNotEmpty()) TextButton(onClick = { modelo.marcarCopias() }) { Text("Marcar todo") }
         },
         abajo = { BarraBorrar(modelo, p, grupos.flatten(), ejecutar) },
     ) { relleno ->

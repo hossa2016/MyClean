@@ -34,7 +34,12 @@ data class Medio(
     val duracion: Long,
     val favorita: Boolean,
     val esVideo: Boolean,
+    /** Cuándo la borra Android, si está en la papelera. */
+    val vence: Long = 0,
 ) {
+    /** Lleva menos de una semana en la papelera, o no se sabe cuánto. */
+    val recienTirada get() = vence == 0L || vence > System.currentTimeMillis() + 23L * 86_400_000
+
     /** Cambia si el archivo cambió por dentro, aunque conserve su lugar en la galería. */
     val firma: Long = peso * 1_000_003 + modificado
 
@@ -96,6 +101,7 @@ object Biblioteca {
         MediaColumns.RELATIVE_PATH,
         MediaColumns.DURATION,
         MediaColumns.IS_FAVORITE,
+        MediaColumns.DATE_EXPIRES,
     )
 
     fun leer(resolver: ContentResolver, papelera: Boolean = false): List<Medio> =
@@ -132,6 +138,7 @@ object Biblioteca {
                     duracion = c.getLong(8),
                     favorita = c.getInt(9) == 1,
                     esVideo = esVideo,
+                    vence = if (papelera) c.getLong(10) * 1000 else 0,
                 )
             }
         }

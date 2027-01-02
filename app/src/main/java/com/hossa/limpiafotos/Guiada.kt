@@ -53,7 +53,7 @@ private enum class Paso(val titulo: String, val ayuda: String) {
     Videos("Videos grandes", "Marca los que ya no quieras, o hazlos más livianos sin borrarlos."),
     WhatsApp("WhatsApp", "Suele ser lo que más espacio ocupa sin que uno se dé cuenta."),
     Copias("Copias exactas", "Son archivos idénticos. Ya marqué los que sobran; la de la estrella se queda."),
-    Capturas("Capturas viejas", "Tienen más de 30 días. Quítale la marca a las que quieras guardar, como los comprobantes de pago."),
+    Capturas("Capturas viejas", "Tienen más de 30 días. Marca las que ya no necesites; ojo con los comprobantes de pago."),
     Borrosas("Fotos borrosas", "Marca solo las que no quieras. Mantén presionada una para verla grande."),
     Papelera("Vaciar la papelera", "Este es el paso que de verdad libera el espacio."),
 }
@@ -109,7 +109,6 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
     }
     LaunchedEffect(paso) {
         visto = paso
-        if (paso == Paso.Capturas && modelo.pantalla == Pantalla.Guiada) modelo.marcarCapturasViejas(capturas)
         // Que no quede marcado algo que aquí no se ve.
         if (paso == Paso.Videos && modelo.pantalla == Pantalla.Guiada) modelo.dejarMarcadas(Pantalla.Videos, videos)
     }
@@ -130,7 +129,12 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
 
     Marco(
         "Limpieza", salir,
-        acciones = { if (paso != null && !terminado) TextButton(onClick = seguir) { Text("Saltar") } },
+        acciones = {
+            if (paso == Paso.Capturas && capturas.isNotEmpty() && modelo.marcadasEn(Pantalla.Capturas).isEmpty()) {
+                TextButton(onClick = { modelo.marcarTodas(Pantalla.Capturas, capturas) }) { Text("Marcar todo") }
+            }
+            if (paso != null && !terminado) TextButton(onClick = seguir) { Text("Saltar") }
+        },
         abajo = {
             Column(
                 Modifier.fillMaxWidth().veloAbajo().navigationBarsPadding().padding(16.dp),
@@ -193,7 +197,7 @@ fun Guiada(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit, ampliar: (Medio
                         Spacer(Modifier.height(18.dp))
                         Text("Quedan ${peso(tirado)} en la papelera, que siguen ocupando espacio.", textAlign = TextAlign.Center)
                         Spacer(Modifier.height(10.dp))
-                        BotonBorrar("Vaciar ahora", LocalVaciar.current, enabled = !modelo.preparando)
+                        LocalVaciar.current.let { vaciar -> BotonBorrar("Vaciar ahora", { vaciar(false) }, enabled = !modelo.preparando) }
                     }
                 }
                 return@Column
@@ -271,7 +275,13 @@ private fun Vaciar(modelo: Modelo) {
             ).joinToString(" · "),
         )
         Spacer(Modifier.height(16.dp))
-        BotonBorrar("Vaciar todo", LocalVaciar.current, Modifier.fillMaxWidth(), !modelo.preparando)
+        // Por defecto se ofrece solo lo que ya tuvo tiempo de extrañarse.
+        val vaciar = LocalVaciar.current
+        val hace7 = System.currentTimeMillis() - 7L * 86_400_000
+        val viejo = galeria.filter { !it.recienTirada }.total() + archivos.filter { it.fecha < hace7 }.sumOf { it.peso }
+        if (viejo > 0) BotonBorrar("Vaciar lo de hace más de 7 días", { vaciar(true) }, Modifier.fillMaxWidth(), !modelo.preparando)
+        else Apagado("Todo entró esta semana. Puedes dejarlo: Android lo borra solo a los 30 días.")
+        TextButton(onClick = { vaciar(false) }, enabled = !modelo.preparando, colors = textoRojo()) { Text("Vaciar todo") }
         TextButton(onClick = { modelo.visitar(Pantalla.Papelera, Pantalla.Guiada) }) { Text("Ver qué hay antes") }
     }
 }

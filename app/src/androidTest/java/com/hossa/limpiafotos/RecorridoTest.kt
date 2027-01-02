@@ -58,7 +58,10 @@ class RecorridoTest {
         Thread.sleep(1800)
     }
 
-    private fun paso(n: String, bloque: () -> Unit) = try {
+    /** Para repetir solo una parte en otra versión de Android. */
+    private val solo: String? = InstrumentationRegistry.getArguments().getString("solo")
+
+    private fun paso(n: String, bloque: () -> Unit) = if (solo != null && !n.startsWith(solo)) Unit else try {
         bloque()
     } catch (e: Throwable) {
         fallos += "$n: $e"
@@ -68,6 +71,7 @@ class RecorridoTest {
 
     @Test
     fun recorrer() {
+        d.executeShellCommand("wm dismiss-keyguard")
         c.startActivity(
             c.packageManager.getLaunchIntentForPackage(c.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
@@ -201,7 +205,7 @@ class RecorridoTest {
             exigir("vuelve a marcarse a mano", primera!!.id in marcadas(Pantalla.Duplicadas)!!)
 frescos()
             tocar("Ninguna")
-            tocar("Todas")
+            tocar("Marcar todo")
             exigir("«Todas» marca las que sobran", marcadas(Pantalla.Duplicadas)?.size == antes?.size)
             // Otra app cambia por dentro una de las copias: deja de ser copia y no se puede ir.
             val b = enModelo { m -> m.duplicadas.last()[1] }!!
@@ -228,7 +232,9 @@ frescos()
             tocar("Seguir")
             Thread.sleep(800)
             foto("68_guia_capturas")
-            exigir("la guía marca las capturas viejas", marcadas(Pantalla.Capturas)?.isNotEmpty())
+            exigir("la guía no marca nada sola", marcadas(Pantalla.Capturas)?.isEmpty())
+            tocar("Marcar todo")
+            exigir("pero deja marcarlas todas", marcadas(Pantalla.Capturas)?.isNotEmpty())
             d.pressBack()
             Thread.sleep(800)
             exigir("volver con el gesto quita esas marcas", marcadas(Pantalla.Capturas)?.isEmpty())
@@ -271,6 +277,7 @@ frescos()
             tocar("Listo")
         }
         paso("video motor") { motorVideo() }
+        paso("video correcciones") { correcciones() }
         paso("video pantalla") { pantallaVideo() }
         enModelo {
             SinGuardar.que = null
@@ -466,10 +473,12 @@ frescos()
             foto("E8_colores")
             herramienta("Filtros")
             tocar("Guardar como estilo")
+            tocar("Listo")
             Thread.sleep(1500)
             foto("E9_estilo")
             exigir("guarda el estilo", EstiloMio.guardados(c).size == 1)
             tocar("Eliminar")
+            tocar("Sí, eliminar")
             exigir("y lo elimina", EstiloMio.guardados(c).isEmpty())
             herramienta("Fondo")
             val lista = run { frescos(); d.wait(Until.findObject(By.text("Grises")), 5000).visibleBounds }
@@ -536,7 +545,7 @@ frescos()
         paso("papelera") {
             ir(Pantalla.Papelera)
             foto("40_papelera")
-            tocar("Todas")
+            tocar("Marcar todo")
             tocar("Borrar")
             permitir()
             foto("41_liberado")
@@ -669,7 +678,7 @@ frescos()
             Thread.sleep(3000)
             anotar("capturas: $antes; sin que Android pregunte: ${Biblioteca.leer(c.contentResolver).count { it.esCaptura }}")
             ir(Pantalla.Papelera)
-            tocar("Todas")
+            tocar("Marcar todo")
             tocar("Borrar")
             Thread.sleep(800)
             foto("97_pregunta_propia")
@@ -900,7 +909,7 @@ frescos()
         val t0 = System.nanoTime()
         while (k.trabajando && System.nanoTime() - t0 < 60e9) Thread.sleep(100)
         exigir("si falta una foto lo dice (${k.avisoCreado})", k.avisoCreado?.startsWith("No pude abrir la foto 2") == true)
-        exigir("y no deja nada a medias", hechos() == habia && !File(c.cacheDir, "comprimiendo.mp4").exists())
+        exigir("y no deja nada a medias", hechos() == habia && c.cacheDir.list()!!.none { it.startsWith("comprimiendo") })
 
         // Cancelar a la mitad.
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -913,8 +922,67 @@ frescos()
         while (k.creando && System.nanoTime() - t1 < 20e9) Thread.sleep(50)
         exigir("cancela a la mitad (iba en ${(donde * 100).toInt()} %)", !k.creando && !k.trabajando && k.creado == null && donde in .3f.. .9f)
         exigir("lo avisa (${k.avisoCreado})", k.avisoCreado == "Cancelado. No quedó ningún archivo")
-        exigir("y tampoco deja restos", hechos() == habia && !File(c.cacheDir, "comprimiendo.mp4").exists() && !File(c.cacheDir, "base_video.png").exists())
+        exigir("y tampoco deja restos", hechos() == habia && c.cacheDir.list()!!.none { it.startsWith("comprimiendo") } && !File(c.cacheDir, "base_video.png").exists())
         InstrumentationRegistry.getInstrumentation().runOnMainSync { k.avisoCreado = null }
+    }
+
+    /** Lo que encontró la revisión de la 3.1. */
+    private fun correcciones() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val k = Compresor.de(c.applicationContext as android.app.Application)
+        // Un logo negro sobre transparente no puede salir negro sobre negro.
+        val logo = File(c.cacheDir, "logo.png").also { f ->
+            f.outputStream().use { s ->
+                lienzo(400, 300) { l, p -> l.drawRect(150f, 100f, 250f, 200f, p.apply { color = Color.BLACK }) }.compress(Bitmap.CompressFormat.PNG, 100, s)
+            }
+        }
+        val l = Lamina.abrir(c, android.net.Uri.fromFile(logo), 1080, 1080)
+        exigir("lo transparente se ve blanco en el video", Color.red(l.foto.getPixel(5, 5)) > 240 && Color.red(l.foto.getPixel(200, 150)) < 20)
+        kotlinx.coroutines.runBlocking {
+            val (pdf, _) = crearPdf(c, listOf({ Taller.abrir(c, android.net.Uri.fromFile(logo), 1_000_000) }), "logo_prueba", false, false) { }
+            val pagina = android.graphics.pdf.PdfRenderer(c.contentResolver.openFileDescriptor(pdf, "r")!!).use { r ->
+                r.openPage(0).use { h -> Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888).also { h.render(it, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) } }
+            }
+            exigir("y en el PDF", Color.red(pagina.getPixel(5, 5)) > 240 && Color.red(pagina.getPixel(200, 150)) < 40)
+            c.contentResolver.delete(pdf, null, null)
+            // Una foto grande sale de su tamaño, y una transparente sigue siéndolo.
+            val grande = Taller.escribir(c, "grande_prueba", "Pictures/Iris/", System.currentTimeMillis(), lienzo(5200, 3900) { x, _ -> x.drawColor(Color.GREEN) }, null)
+            val g = Taller.guardar(c, recienCreado(grande, "grande_prueba.jpg", false), Edicion(ajustes = Ajustes(luz = .2f)))
+            anotar("  copia de 5200x3900: ${g.ancho}x${g.alto}; aviso: ${g.pierde}")
+            exigir("la copia conserva el tamaño o lo avisa", g.ancho == 5200 || g.pierde != null)
+            val u = Taller.guardar(c, recienCreado(android.net.Uri.fromFile(logo), "logo_prueba.png", false), Edicion(ajustes = Ajustes(luz = .2f)))
+            exigir("el logo editado sigue transparente", c.contentResolver.getType(u.uri) == "image/png")
+            listOf(grande, g.uri, u.uri).forEach { c.contentResolver.delete(it, null, null) }
+        }
+        // Cancelar un recorte en cualquier momento no deja nada en la galería.
+        val v = Biblioteca.leer(c.contentResolver).first { it.nombre == "viaje.mp4" }
+        fun sueltos() = d.executeShellCommand("ls -A /sdcard/DCIM/Camera/").lines().filter { "recortado" in it }
+        val habia = sueltos()
+        for (espera in listOf(300L, 900L, 1800L)) {
+            inst.runOnMainSync { k.cortar(v, 0, 2000) { _, _ -> } }
+            Thread.sleep(espera)
+            val andaba = k.trabajando
+            inst.runOnMainSync { k.cancelar() }
+            val t0 = System.nanoTime()
+            while (k.cortando && System.nanoTime() - t0 < 20e9) Thread.sleep(50)
+            if (andaba) exigir("cancelar el recorte a los $espera ms no deja restos", sueltos() == habia && c.cacheDir.list()!!.none { it.startsWith("comprimiendo") })
+            else d.executeShellCommand("rm /sdcard/DCIM/Camera/viaje_recortado.mp4")
+        }
+        // Con la pantalla apagada el video sigue.
+        val foto = archivo("n1.jpg", lienzo(900, 1600) { x, _ -> x.drawColor(Color.RED) })
+        inst.runOnMainSync { k.crearVideo(Montaje(6, 2_000_000), List(6) { foto }, "", null, 0) }
+        Thread.sleep(1500)
+        val candado = d.executeShellCommand("dumpsys power").contains("Iris:video")
+        d.sleep()
+        val t0 = System.nanoTime()
+        while (k.trabajando && System.nanoTime() - t0 < 180e9) Thread.sleep(200)
+        exigir("termina con la pantalla apagada (candado $candado)", k.creado != null && candado)
+        d.wakeUp()
+        d.executeShellCommand("wm dismiss-keyguard")
+        Thread.sleep(1500)
+        exigir("y suelta el candado", !d.executeShellCommand("dumpsys power").substringAfter("Wake Locks:").substringBefore("Suspend Blockers").contains("Iris:video"))
+        k.creado?.let { c.contentResolver.delete(it, null, null) }
+        inst.runOnMainSync { k.creado = null }
     }
 
     private fun pantallaVideo() {
@@ -967,6 +1035,11 @@ frescos()
         tocar("Crear video")
         Thread.sleep(1500)
         foto("V8_creando")
+        // Atrás sale, pero ya no cancela.
+        d.pressBack()
+        Thread.sleep(700)
+        exigir("atrás no cancela el video", Compresor.de(c.applicationContext as android.app.Application).trabajando)
+        ir(Pantalla.FotosVideo)
         d.pressHome()
         Thread.sleep(2500)
         val k = Compresor.de(c.applicationContext as android.app.Application)

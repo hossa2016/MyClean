@@ -133,12 +133,14 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
             modelo.cerrarCofre()
         }
     }
+    var copiando by remember { mutableStateOf(false) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         viendo = null
+        // Si quedara abierto, otra persona podría ponerle su propia contraseña a una copia.
+        copiando = false
         modelo.cerrarCofre()
     }
 
-    var copiando by remember { mutableStateOf(false) }
     // Elegir el archivo saca de la app y la carpeta se cierra; por eso se recupera desde aquí,
     // donde la prueba de que es tuya es la contraseña de la copia.
     var copia by remember { mutableStateOf<android.net.Uri?>(null) }
@@ -284,8 +286,14 @@ fun Privada(modelo: Modelo, esconder: (List<Medio>) -> Unit) {
                     Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().cristal(RoundedCornerShape(18.dp)).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Apagado("La copia sigue solo en este teléfono.", Modifier.weight(1f))
-                    TextButton(onClick = { modelo.enviarCopia(c) }) { Text("Enviar") }
+                    Column(Modifier.weight(1f)) {
+                        Text("¿Ya guardaste la copia en otro lugar?", fontWeight = FontWeight.SemiBold)
+                        Apagado("Mientras esté solo en este teléfono, se pierde con él.")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { modelo.enviarCopia(c) }) { Text("Enviar") }
+                            TextButton(onClick = { modelo.confirmarCopia() }) { Text("Ya la guardé") }
+                        }
+                    }
                 }
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),

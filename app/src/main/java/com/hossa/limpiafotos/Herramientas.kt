@@ -411,6 +411,9 @@ fun Comprimir(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
     }
     val marcados = lista.filter { it.id in elegidos }
     val volver = modelo::atras
+    val pedirAvisos = avisosDeVideo()
+    var cancelando by remember { mutableStateOf(false) }
+    if (cancelando) Cancelar({ cancelando = false }) { k.cancelar() }
 
     Marco(
         "Comprimir videos",
@@ -421,6 +424,7 @@ fun Comprimir(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
                     Button(
                         onClick = {
                             elegidos = emptySet()
+                            pedirAvisos()
                             modelo.comprimir(marcados, calidad)
                         },
                         modifier = Modifier.fillMaxWidth().veloAbajo().navigationBarsPadding().padding(16.dp),
@@ -444,7 +448,7 @@ fun Comprimir(modelo: Modelo, ejecutar: (Pantalla, Accion) -> Unit) {
                 Spacer(Modifier.height(14.dp))
                 LinearProgressIndicator(progress = { k.avance }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(14.dp))
-                TextButton(onClick = { k.cancelar() }) { Text("Cancelar") }
+                TextButton(onClick = { cancelando = true }) { Text("Cancelar") }
             }
             hechos.isNotEmpty() -> Resultados(modelo, hechos, relleno, ejecutar)
             else -> LazyColumn(Modifier.fillMaxSize().padding(relleno.soloArriba()), contentPadding = relleno.alFondo(16.dp, 16.dp)) {

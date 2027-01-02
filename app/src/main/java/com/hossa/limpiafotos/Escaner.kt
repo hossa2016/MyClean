@@ -192,6 +192,41 @@ private fun girada(i: ImageProxy): Bitmap {
 }
 
 /** [original] es la foto sin tocar, para poder volver a enderezarla. */
+/** Lo que se escoge para el PDF; vive fuera de la pantalla para no perderlo al ir por otra página. */
+internal class OpcionesPdf(base: String, documento: Boolean) {
+    var nombre by mutableStateOf("$base ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm"))}")
+    var limpio by mutableStateOf(documento)
+    var carta by mutableStateOf(true)
+}
+
+/** Las páginas escaneadas quedan anotadas: si Android cierra la app, al volver se puede seguir. */
+internal object Borrador {
+    fun carpeta(c: Context) = File(c.filesDir, "escaneo")
+    private fun lista(c: Context) = File(carpeta(c), "paginas.txt")
+
+    fun anotar(c: Context, p: List<Pagina>) {
+        carpeta(c).mkdirs()
+        val t = File(carpeta(c), "paginas.tmp")
+        t.writeText(p.joinToString("\n") { "${it.original}\t${it.archivo}" })
+        t.renameTo(lista(c))
+    }
+
+    fun leer(c: Context): List<Pagina> = try {
+        lista(c).takeIf { it.exists() }?.readLines().orEmpty().mapNotNull { l ->
+            val (o, a) = l.split('\t').map(Uri::parse)
+            try {
+                Pagina(o, a, Taller.abrir(c, a, 90_000))
+            } catch (e: Exception) {
+                null
+            }
+        }
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun borrar(c: Context) = carpeta(c).deleteRecursively()
+}
+
 internal class Pagina(val original: Uri, val archivo: Uri, val mini: Bitmap, val clave: String = UUID.randomUUID().toString())
 
 private fun guardarHoja(dir: File, b: Bitmap): Uri {
@@ -264,9 +299,29 @@ fun Escaner(modelo: Modelo) {
         }
     }
 
-    // Las páginas viven en la caché solo mientras se arma el PDF.
-    val dir = remember { File(c.cacheDir, "paginas/${UUID.randomUUID()}") }
-    DisposableEffect(Unit) { onDispose { dir.deleteRecursively() } }
+    val dir = remember { Borrador.carpeta(c) }
+    var opciones by remember { mutableStateOf(OpcionesPdf("Escaneo", true)) }
+    var pendiente by remember { mutableStateOf<List<Pagina>>(emptyList()) }
+    LaunchedEffect(Unit) { pendiente = withContext(Dispatchers.IO) { Borrador.leer(c) } }
+    LaunchedEffect(paginas) { if (paginas.isNotEmpty()) withContext(Dispatchers.IO) { Borrador.anotar(c, paginas) } }
+    if (pendiente.isNotEmpty() && paginas.isEmpty()) AlertDialog(
+        onDismissRequest = { },
+        title = { Text("Tienes un escaneo sin terminar") },
+        text = { Text("${cuantos(pendiente.size, "página quedó guardada", "páginas quedaron guardadas")}. ¿Quieres seguir con él?") },
+        confirmButton = {
+            Button(onClick = {
+                paginas = pendiente
+                pendiente = emptyList()
+                terminando = true
+            }) { Text("Seguir") }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                pendiente = emptyList()
+                Borrador.borrar(c)
+            }, colors = textoRojo()) { Text("Descartar") }
+        },
+    )
     val elegirVarias = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
         if (uris.size == 1) alcance.launch {
             tomada = try {
@@ -321,8 +376,9 @@ fun Escaner(modelo: Modelo) {
         return
     }
     if (terminando) {
-        Armar(modelo, "Escaneo", dir, paginas, true, "Agregar otra página", { terminando = false }, { paginas = it }) {
+        Armar(modelo, "Escaneo", dir, paginas, opciones, "Agregar otra página", { terminando = false }, { paginas = it }) {
             paginas = emptyList()
+            Borrador.borrar(c)
             modelo.atras()
         }
         return
@@ -427,7 +483,7 @@ fun Escaner(modelo: Modelo) {
                     if (x != null) TarjetaCodigo(x, modelo) { codigo = null }
                     else {
                         Text(
-                            if (documento) "Pon la hoja sobre algo más oscuro" else "Apunta al código QR del menú",
+                            if (documento) "Pon la hoja sobre algo más oscuro" else "Apunta al código QR",
                             Modifier.background(Color.Black.copy(alpha = .55f), CircleShape).padding(horizontal = 16.dp, vertical = 8.dp),
                             color = Color.White,
                         )
@@ -496,7 +552,11 @@ fun Escaner(modelo: Modelo) {
         title = { Text("¿Salir sin crear el PDF?") },
         text = { Text("Se pierden las ${paginas.size} páginas que escaneaste.") },
         confirmButton = {
-            TextButton(onClick = { modelo.atras() }, colors = textoRojo()) { Text("Salir") }
+            TextButton(onClick = {
+                paginas = emptyList()
+                Borrador.borrar(c)
+                modelo.atras()
+            }, colors = textoRojo()) { Text("Salir") }
         },
         dismissButton = { TextButton(onClick = { salir = false }) { Text("Seguir aquí") } },
     )
@@ -701,16 +761,14 @@ private fun Esquinas(b: Bitmap, repetir: () -> Unit, no: String = "Repetir", usa
 /** El último paso de todo PDF, vengan las páginas de la cámara o de la galería. */
 @Composable
 internal fun Armar(
-    modelo: Modelo, base: String, dir: File, paginas: List<Pagina>, documento: Boolean, otras: String?,
+    modelo: Modelo, base: String, dir: File, paginas: List<Pagina>, opciones: OpcionesPdf, otras: String?,
     volver: () -> Unit, cambiar: (List<Pagina>) -> Unit, listo: () -> Unit,
 ) {
     val c = LocalContext.current
     val alcance = rememberCoroutineScope()
-    var nombre by remember {
-        mutableStateOf("$base ${LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm"))}")
-    }
-    var limpio by remember { mutableStateOf(documento) }
-    var carta by remember { mutableStateOf(true) }
+    var nombre by opciones::nombre
+    var limpio by opciones::limpio
+    var carta by opciones::carta
     var haciendo by remember { mutableStateOf(0) }
     var hecho by remember { mutableStateOf<Pair<Uri, Long>?>(null) }
     var torcida by remember { mutableStateOf<Pagina?>(null) }
@@ -778,7 +836,7 @@ internal fun Armar(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item {
-                    OutlinedTextField(nombre, { nombre = it }, Modifier.fillMaxWidth(), label = { Text("Nombre") }, singleLine = true)
+                    OutlinedTextField(nombre, { nombre = it }, Modifier.fillMaxWidth(), label = { Text("Nombre") }, singleLine = true, shape = RoundedCornerShape(18.dp))
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(limpio, { limpio = true }, { Text("Documento") })

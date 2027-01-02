@@ -13,7 +13,6 @@ import android.provider.Settings
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.webkit.MimeTypeMap
-import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -99,7 +98,7 @@ internal fun verArchivo(c: Context, ruta: String, nombre: String) {
         null
     }
     if (id == null) {
-        Toast.makeText(c, "Este archivo no se puede abrir desde aquí", Toast.LENGTH_SHORT).show()
+        Avisos.mostrar("Este archivo no se puede abrir desde aquí")
         return
     }
     val mime = MimeTypeMap.getSingleton()
@@ -192,7 +191,7 @@ fun Archivos(
             }
             val fallaron = tirar(lote)
             borrando = false
-            if (fallaron > 0) Toast.makeText(c, "$fallaron no se pudieron mover", Toast.LENGTH_LONG).show()
+            if (fallaron > 0) Avisos.mostrar("$fallaron no se pudieron mover")
             // Se quitan de la lista los que ya no están, sin recorrer otra vez todo el teléfono.
             todos = withContext(Dispatchers.IO) { todos?.filter { File(it.ruta).exists() } }
             marcados = emptySet()
@@ -210,7 +209,11 @@ fun Archivos(
             }
         },
         abajo = {
-            if (elegidos.isNotEmpty()) BarraElegidas(elegidos(elegidos.size, elegidos.sumOf { it.peso })) {
+            if (elegidos.isNotEmpty()) BarraElegidas(
+                elegidos(elegidos.size, elegidos.sumOf { it.peso }) +
+                    // Lo marcado bajo otro filtro también se va: que se sepa.
+                    (elegidos.size - lista.count { it.ruta in marcados }).let { if (it == 0) "" else "\n$it no se ${if (it == 1) "ve" else "ven"} con este filtro" },
+            ) {
                 BotonBorrar(
                     if (borrando) "Moviendo…" else "A la papelera",
                     { if (elegidos.any { it.esCopiaDeWhatsApp }) confirmar = true else tirarElegidos() },

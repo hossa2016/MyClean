@@ -11,6 +11,13 @@ jobs:
   probar:
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 34, solo: "" }
+          # Desde Android 15 los videos usan otro tipo de servicio: aquí se repite solo esa parte.
+          - { api: 35, solo: "video" }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -30,18 +37,18 @@ jobs:
           python3 pruebas/muestras.py
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
           ram-size: 4096M
           disk-size: 8G
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back virtualscene
-          script: bash pruebas/correr.sh
+          script: SOLO="${{ matrix.solo }}" bash pruebas/correr.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: salida
+          name: salida${{ matrix.solo }}
           path: salida
           retention-days: 7
       - name: Revisar el resultado

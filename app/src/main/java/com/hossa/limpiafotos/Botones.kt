@@ -1,5 +1,16 @@
 package com.hossa.limpiafotos
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material3.DropdownMenuItem
@@ -111,7 +122,7 @@ fun BotonBorrar(texto: String, onClick: () -> Unit, modifier: Modifier = Modifie
 
 /** Oscurece hacia abajo para que un botón se lea sobre la lista que pasa por detrás. */
 fun Modifier.veloAbajo(): Modifier = background(
-    Brush.verticalGradient(0f to Color.Transparent, .24f to Color.Black.copy(alpha = .86f), 1f to Color.Black.copy(alpha = .96f)),
+    Brush.verticalGradient(0f to Color.Transparent, .11f to Color.Black.copy(alpha = .93f), 1f to Color.Black.copy(alpha = .96f)),
 )
 
 /** Los márgenes de [this], pero solo el de abajo: para que una lista llegue hasta el borde. */
@@ -424,6 +435,76 @@ fun AlertDialog(
     }
 }
 
+/** Avisos de toda la app. Van arriba, para no tapar los botones, y duran según lo que haya que leer. */
+object Avisos {
+    var texto by mutableStateOf<String?>(null)
+        private set
+
+    fun mostrar(t: String) {
+        texto = null
+        texto = t
+    }
+
+    fun cerrar() {
+        texto = null
+    }
+}
+
+@Composable
+fun CapaAvisos(modifier: Modifier) {
+    val t = Avisos.texto
+    var ultimo by remember { mutableStateOf("") }
+    LaunchedEffect(t) {
+        if (t == null) return@LaunchedEffect
+        ultimo = t
+        kotlinx.coroutines.delay(3000L + t.length * 70L)
+        Avisos.cerrar()
+    }
+    AnimatedVisibility(t != null, modifier, enter = fadeIn() + slideInVertically { -it }, exit = fadeOut() + slideOutVertically { -it }) {
+        Text(
+            t ?: ultimo,
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                .background(Color(0xF2121A18)).cristal(RoundedCornerShape(22.dp))
+                .clickable(onClickLabel = "Cerrar aviso") { Avisos.cerrar() }
+                .semantics { liveRegion = LiveRegionMode.Polite }.padding(horizontal = 18.dp, vertical = 14.dp),
+            color = Color.White, fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+/** Menú con el mismo cristal de los diálogos. */
+@Composable
+fun Menu(abierto: Boolean, cerrar: () -> Unit, contenido: @Composable ColumnScope.() -> Unit) = DropdownMenu(
+    abierto, cerrar, shape = RoundedCornerShape(22.dp), containerColor = Color(0xFF16201D),
+    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .18f)), content = contenido,
+)
+
+/** Para encontrar una foto sin recorrerlas todas: los álbumes que tienen más, primero los de siempre. */
+@Composable
+fun porAlbum(fotos: List<Medio>, antes: Modifier = Modifier): Pair<List<Medio>, @Composable () -> Unit> {
+    var album by rememberSaveable { mutableStateOf<String?>(null) }
+    val grupos = remember(fotos) {
+        fotos.groupBy {
+            when {
+                it.esCaptura -> "Capturas"
+                it.carpeta.startsWith("DCIM/Camera") -> "Cámara"
+                "WhatsApp" in it.carpeta -> "WhatsApp"
+                else -> it.carpeta.trimEnd('/').substringAfterLast('/').ifEmpty { "Otras" }
+            }
+        }
+    }
+    val lista = album?.let { grupos[it] } ?: fotos
+    return lista to {
+        if (grupos.size > 1) Row(
+            antes.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(album == null, { album = null }, { Text("Todas") })
+            grupos.entries.sortedBy { (k, v) -> listOf("Cámara", "WhatsApp", "Capturas").indexOf(k).let { if (it >= 0) it - 1_000_000 else -v.size } }
+                .take(12).forEach { (k, v) -> FilterChip(album == k, { album = k }, { Text("$k · ${v.size}") }) }
+        }
+    }
+}
+
 /** Texto con flecha que abre una lista para elegir. */
 @Composable
 fun Desplegable(texto: String, opciones: List<Pair<String, () -> Unit>>, modifier: Modifier = Modifier) {
@@ -433,7 +514,7 @@ fun Desplegable(texto: String, opciones: List<Pair<String, () -> Unit>>, modifie
             Text(texto, maxLines = 1)
             Icon(Icons.Filled.ArrowDropDown, "Elegir")
         }
-        DropdownMenu(abierto, { abierto = false }) {
+        Menu(abierto, { abierto = false }) {
             opciones.forEach { (t, hacer) ->
                 DropdownMenuItem({ Text(t) }, {
                     abierto = false

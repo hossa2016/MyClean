@@ -40,6 +40,9 @@ data class Retoque(val x: Float, val y: Float, val radio: Float, val dx: Float, 
 /** [lleno]: el dedo encerró una zona, y cuenta todo lo de adentro. */
 data class Trazo(val puntos: List<Offset>, val grosor: Float, val color: Int, val lleno: Boolean = false)
 
+/** Cómo quedó la copia, y qué perdió respecto a la original, si algo. */
+class Guardada(val uri: Uri, val ancho: Int, val alto: Int, val pierde: String?)
+
 /** Otra foto para poner detrás. [abrir] la entrega con ese máximo de puntos. */
 class FotoFondo(val abrir: (Int) -> Bitmap)
 
@@ -465,8 +468,9 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
             return Plano.de(p, s.width, s.height)
         }
 
-        fun abrir(c: Context, uri: Uri, maxPixeles: Int): Bitmap =
+        fun abrir(c: Context, uri: Uri, maxPixeles: Int, medir: (Int, Int) -> Unit = { _, _ -> }): Bitmap =
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.contentResolver, uri)) { d, info, _ ->
+                medir(info.size.width, info.size.height)
                 val k = sqrt(maxPixeles.toDouble() / (info.size.width.toDouble() * info.size.height))
                 if (k < 1) d.setTargetSize(max(1, (info.size.width * k).toInt()), max(1, (info.size.height * k).toInt()))
                 d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
@@ -474,15 +478,61 @@ class Taller(val original: Bitmap, private val recordar: Boolean = true) {
             }
 
         /** Guarda una copia junto a la original y devuelve su dirección. */
-        suspend fun guardar(c: Context, m: Medio, e: Edicion): Uri = withContext(Dispatchers.Default) {
-            val lista = try {
-                Taller(abrir(c, m.uri, 16_000_000), recordar = false).aplicar(e)
-            } catch (x: OutOfMemoryError) {
-                Taller(abrir(c, m.uri, 6_000_000), recordar = false).aplicar(e)
+        suspend fun guardar(c: Context, m: Medio, e: Edicion): Guardada = withContext(Dispatchers.Default) {
+            // Con memoria de sobra la foto sale de su tamaño real; si no alcanza, se intenta más chica.
+            val libre = android.app.ActivityManager.MemoryInfo().also {
+                c.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it)
+            }.availMem
+            val tope = (libre / 2 / 20).coerceIn(16_000_000, 110_000_000).toInt()
+            var real = 0L
+            var usados = 0L
+            var hdr = false
+            var hueca = false
+            fun hacerBase(maximo: Int): Bitmap = abrir(c, m.uri, maximo) { w, h -> real = w.toLong() * h }.also {
+                usados = it.width.toLong() * it.height
+                hdr = android.os.Build.VERSION.SDK_INT >= 34 && it.hasGainmap()
+                hueca = tieneHuecos(it)
             }
-            withContext(Dispatchers.IO) {
-                escribir(c, m.nombre.substringBeforeLast('.') + MARCA, m.carpeta, m.momento, lista, m, e.transparente)
+            var lista: Bitmap? = null
+            for (n in listOf(tope, 16_000_000, 6_000_000).distinct()) {
+                try {
+                    lista = Taller(hacerBase(n), recordar = false).aplicar(e)
+                    break
+                } catch (x: OutOfMemoryError) {
+                    if (n == 6_000_000) throw x
+                }
             }
+            val b = checkNotNull(lista)
+            val uri = withContext(Dispatchers.IO) {
+                escribir(c, m.nombre.substringBeforeLast('.') + MARCA, m.carpeta, m.momento, b, m, e.transparente || hueca)
+            }
+            val mp = { n: Long -> "%.0f MP".format(n / 1_000_000f) }
+            val pierde = listOfNotNull(
+                if (usados < real * 9 / 10) "La original tiene ${mp(real)} y esta se trabajó a ${mp(usados)}, por la memoria del teléfono." else null,
+                if (hdr) "La original es HDR y la copia pierde ese brillo extra." else null,
+            )
+            Guardada(uri, b.width, b.height, if (pierde.isEmpty()) null else pierde.joinToString(" ") + " Conviene conservar la original.")
+        }
+
+        /** true si de verdad se ve algo transparente; muchas capturas dicen que sí y no lo tienen. */
+        fun tieneHuecos(b: Bitmap): Boolean {
+            if (!b.hasAlpha()) return false
+            val s = Bitmap.createScaledBitmap(b, 64, 64, true)
+            val p = IntArray(64 * 64)
+            s.getPixels(p, 0, 64, 0, 0, 64, 64)
+            return p.any { it ushr 24 < 240 }
+        }
+
+        /** Para lo que no admite transparencia: sin esto, lo transparente sale negro. */
+        fun sobreBlanco(b: Bitmap): Bitmap {
+            if (!tieneHuecos(b)) return b
+            val s = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888)
+            Canvas(s).apply {
+                drawColor(android.graphics.Color.WHITE)
+                drawBitmap(b, 0f, 0f, null)
+            }
+            b.recycle()
+            return s
         }
 
         /** [nombre] sin extensión. [de] es la foto de la que se copian fecha y cámara, si la hay. */

@@ -121,6 +121,8 @@ object BuscaArchivos {
                 // Lo que ya está en la papelera del sistema o a medio descargar no se toca.
                 if (f.name.startsWith(".trashed-") || f.name.startsWith(".pending-")) continue
                 if (!f.isFile) continue
+                // La copia de la carpeta privada no es un archivo que sobre: puede ser lo único que la salve.
+                if (f.name.endsWith(".lfcopia")) continue
                 val peso = f.length()
                 if (peso < minimo) continue
                 salida += Archivo(

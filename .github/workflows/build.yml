@@ -41,12 +41,16 @@ jobs:
           if grep -q 'application-debuggable' ficha.txt; then echo "Es una versión de prueba"; exit 1; fi
 
       - name: Preparar APK
-        run: cp app/build/outputs/apk/release/app-release.apk limpia-fotos.apk
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk limpia-fotos.apk
+          grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts > version.txt
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: limpia-fotos
-          path: limpia-fotos.apk
+          path: |
+            limpia-fotos.apk
+            version.txt
 
   # Aparte y sin herramientas de terceros: es el único paso que puede escribir en el repositorio.
   publicar:
@@ -71,3 +75,7 @@ jobs:
           gh release view ultima > /dev/null || gh release create ultima --prerelease --title "Última versión" --notes ""
           gh release edit ultima --title "Iris, última versión" --notes "APK compilado automáticamente desde el último cambio en main. Descárgalo desde el teléfono e instálalo encima de la versión anterior."
           gh release upload ultima Iris.apk limpia-fotos.apk --clobber
+          # Además queda una por versión, con su huella, para poder volver atrás o comprobar la descarga.
+          V=$(cat version.txt)
+          SHA=$(sha256sum Iris.apk | cut -d' ' -f1)
+          gh release view "v$V" > /dev/null 2>&1 || gh release create "v$V" --prerelease --target "${{ github.sha }}" --title "Iris $V" --notes "SHA-256 del APK: $SHA" Iris.apk

@@ -50,17 +50,21 @@ class LlavePerdida(cuantas: Int, causa: Throwable) : IllegalStateException(
  * que vive en el chip de seguridad del teléfono y no se puede copiar; por eso al desinstalar se pierden.
  */
 class Cofre(private val c: Context) {
-    private val dir = File(c.filesDir, "privada").apply { mkdirs() }
-    private val archivoLlave = File(dir, "llave")
+    private val ajustes = c.getSharedPreferences("limpia", Context.MODE_PRIVATE)
+    /** Vacío, salvo que la llave se haya perdido y se empezara una carpeta nueva al lado. */
+    private var marca = ajustes.getString("cofre", "").orEmpty()
+    private var dir = File(c.filesDir, "privada$marca").apply { mkdirs() }
+    private val archivoLlave get() = File(dir, "llave")
+    private val alias get() = ALIAS + marca
     private var guardada: SecretKey? = null
 
     private fun delChip(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        (ks.getKey(alias, null) as? SecretKey)?.let { return it }
         check(!archivoLlave.exists()) { "El teléfono ya no tiene la llave de estas fotos" }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
             init(
-                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .setKeySize(256).build(),
@@ -311,7 +315,21 @@ class Cofre(private val c: Context) {
             "No hay espacio para recuperarla: pesa ${android.text.format.Formatter.formatShortFileSize(c, pesa)}. " +
                 "La copia está bien; libera espacio e intenta de nuevo"
         }
-        val sabidas = lista().mapTo(HashSet()) { "${it.nombre}|${it.momento}|${it.peso}" }
+        // Antes de tocar nada: que sea una copia de verdad y que la contraseña la abra.
+        abrirCopia(uri, contrasena) { claro ->
+            try {
+                DataInputStream(claro).readInt()
+            } catch (x: java.io.IOException) {
+                throw IllegalStateException("La contraseña no es correcta, o el archivo está dañado")
+            }
+        }
+        val ya = try {
+            lista()
+        } catch (x: LlavePerdida) {
+            empezarAlLado()
+            emptyList()
+        }
+        val sabidas = ya.mapTo(HashSet()) { "${it.nombre}|${it.momento}|${it.peso}" }
         var nuevas = 0
         var repetidas = 0
         abrirCopia(uri, contrasena) { claro ->
@@ -357,6 +375,14 @@ class Cofre(private val c: Context) {
             }
         }
         nuevas to repetidas
+    }
+
+    /** Sin la llave, la carpeta de antes no se puede usar, pero tampoco se borra: se deja intacta y se abre otra. */
+    private fun empezarAlLado() {
+        marca = "_${System.currentTimeMillis()}"
+        guardada = null
+        dir = File(c.filesDir, "privada$marca").apply { mkdirs() }
+        check(ajustes.edit().putString("cofre", marca).commit()) { "No pude preparar la carpeta privada" }
     }
 
     private fun largoDe(f: File) = RandomAccessFile(f, "r").use { LectorCifrado(it, llave()).largo }

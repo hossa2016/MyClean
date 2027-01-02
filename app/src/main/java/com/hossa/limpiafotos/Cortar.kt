@@ -65,7 +65,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import kotlin.math.max
 import kotlin.math.min
@@ -121,7 +123,7 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
     var hecho by remember { mutableStateOf<Uri?>(null) }
     var compartiendo by remember { mutableStateOf<Uri?>(null) }
     val hdr by produceState(false, m.id) { value = withContext(Dispatchers.IO) { k.esHdr(m) } }
-    AvisarSiSale("el recorte del video", k.cortando || rango.start > 0f || rango.endInclusive < dur)
+    AvisarSiSale("el recorte del video", !k.cortando && hecho == null && (rango.start > 0f || rango.endInclusive < dur))
 
     fun ir(ms: Long) {
         punto = ms
@@ -136,7 +138,12 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
         vista?.pause()
         andando = false
     }
-    BackHandler { if (k.cortando) k.cancelar() else cerrar() }
+    // Salir no cancela: el recorte sigue y avisa al terminar.
+    val aqui = remember { booleanArrayOf(true) }
+    DisposableEffect(Unit) { onDispose { aqui[0] = false } }
+    var cancelando by remember { mutableStateOf(false) }
+    if (cancelando) Cancelar({ cancelando = false }) { k.cancelar() }
+    BackHandler { cerrar() }
     DisposableEffect(Unit) { onDispose { vista?.stopPlayback() } }
     LaunchedEffect(andando) {
         while (andando) {
@@ -170,7 +177,7 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
         }
     }
 
-    Marco("Recortar video", { if (!k.cortando) cerrar() }) { relleno ->
+    Marco("Recortar video", cerrar) { relleno ->
         Column(Modifier.fillMaxSize().padding(relleno).padding(horizontal = 16.dp).navigationBarsPadding()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 AndroidView(
@@ -207,7 +214,7 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
                 LinearProgressIndicator(progress = { k.avance }, modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Apagado("Recortando ${(k.avance * 100).toInt()} % · puedes usar otras apps", Modifier.weight(1f))
-                    TextButton(onClick = { k.cancelar() }) { Text("Cancelar") }
+                    TextButton(onClick = { cancelando = true }) { Text("Cancelar") }
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -249,7 +256,7 @@ fun CortarVideo(modelo: Modelo, m: Medio, cerrar: () -> Unit) {
                     onClick = {
                         parar()
                         k.cortar(m, rango.start.toLong(), rango.endInclusive.toLong()) { uri, error ->
-                            if (uri != null) hecho = uri else modelo.mensaje = error
+                            if (uri != null && aqui[0]) hecho = uri else modelo.mensaje = if (uri != null) "Tu video recortado ya está en la galería" else error
                             modelo.recargar()
                         }
                     },
@@ -303,7 +310,19 @@ private fun Tira(
         Modifier.fillMaxWidth().height(64.dp)
             // Que arrastrar desde el borde no cuente como el gesto de volver.
             .systemGestureExclusion()
-            .semantics { contentDescription = "Tramo del video" }
+            .semantics {
+                contentDescription = "Tramo del video"
+                // Las asas no se pueden arrastrar con TalkBack.
+                fun paso(t: String, a: Float, b: Float, quien: Int) = CustomAccessibilityAction(t) {
+                    val i = (ahora.start + a).coerceIn(0f, ahora.endInclusive - min(500f, dur))
+                    avisar(i..(ahora.endInclusive + b).coerceIn(i + min(500f, dur), dur), quien)
+                    true
+                }
+                customActions = listOf(
+                    paso("Empezar un segundo después", 1000f, 0f, 0), paso("Empezar un segundo antes", -1000f, 0f, 0),
+                    paso("Terminar un segundo antes", 0f, -1000f, 1), paso("Terminar un segundo después", 0f, 1000f, 1),
+                )
+            }
             .pointerInput(activa, dur) {
                 if (!activa) return@pointerInput
                 val asa = 18.dp.toPx()

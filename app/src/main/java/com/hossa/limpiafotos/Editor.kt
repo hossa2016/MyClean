@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.net.Uri
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -93,7 +92,11 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -131,11 +134,11 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private enum class Pestana(val texto: String, val icono: ImageVector) {
-    Mejorar("Mejorar", Iconos.magia), Filtros("Filtros", Iconos.filtros), Ajustar("Ajustar", Iconos.ajustar),
-    Borrar("Borrar", Iconos.quitar), Retrato("Retrato", Iconos.sonrisa), Fondo("Fondo", Iconos.persona),
-    Efectos("Efectos", Iconos.destello), Colores("Colores", Iconos.paleta), Recortar("Recortar", Iconos.recortar),
-    Manchas("Manchas", Iconos.borrador), Tapar("Tapar", Iconos.tapar),
-    Texto("Texto", Iconos.texto), Dibujar("Dibujar", Iconos.lapiz),
+    // Primero lo que más se usa: sin deslizar solo se ven cuatro o cinco.
+    Mejorar("Mejorar", Iconos.magia), Recortar("Recortar", Iconos.recortar), Filtros("Filtros", Iconos.filtros),
+    Borrar("Borrar", Iconos.quitar), Ajustar("Ajustar", Iconos.ajustar), Retrato("Retrato", Iconos.sonrisa),
+    Fondo("Fondo", Iconos.persona), Efectos("Efectos", Iconos.destello), Colores("Colores", Iconos.paleta),
+    Manchas("Manchas", Iconos.borrador), Texto("Texto", Iconos.texto), Dibujar("Dibujar", Iconos.lapiz), Tapar("Tapar", Iconos.tapar),
 }
 
 private class Perilla<T>(
@@ -144,7 +147,7 @@ private class Perilla<T>(
 )
 
 private val perillasEfectos = listOf<Perilla<Efectos>>(
-    Perilla("Detalle", Iconos.nitidez, "Derecha da fuerza a las texturas, izquierda las suaviza", false, { it.claridad }, { a, v -> a.copy(claridad = v) }),
+    Perilla("Detalle", Iconos.rejilla, "Derecha da fuerza a las texturas, izquierda las suaviza", false, { it.claridad }, { a, v -> a.copy(claridad = v) }),
     Perilla("Enfoque", Iconos.bordes, "Arrastra en la foto para elegir qué queda nítido", true, { it.enfoque }, { a, v -> a.copy(enfoque = v) }),
     Perilla("Quitar neblina", Iconos.nube, "Devuelve el contraste a un paisaje lavado", true, { it.neblina }, { a, v -> a.copy(neblina = v) }),
     Perilla("Quitar ruido", Iconos.olas, "Limpia los puntitos de las fotos de noche", true, { it.ruido }, { a, v -> a.copy(ruido = v) }),
@@ -157,8 +160,8 @@ private val perillasEfectos = listOf<Perilla<Efectos>>(
 private const val ENFOQUE = 1
 
 private val perillasRetrato = listOf<Perilla<Retrato>>(
-    Perilla("Piel suave", Iconos.gota, "Empareja la piel y conserva los poros", true, { it.piel }, { a, v -> a.copy(piel = v) }),
-    Perilla("Ojeras", Iconos.luna, "Aclara debajo de los ojos", true, { it.ojeras }, { a, v -> a.copy(ojeras = v) }),
+    Perilla("Piel suave", Iconos.destello, "Empareja la piel y conserva los poros", true, { it.piel }, { a, v -> a.copy(piel = v) }),
+    Perilla("Ojeras", Iconos.ojeras, "Aclara debajo de los ojos", true, { it.ojeras }, { a, v -> a.copy(ojeras = v) }),
     Perilla("Luz en la cara", Iconos.luz, "Ilumina solo la cara", true, { it.luz }, { a, v -> a.copy(luz = v) }),
     Perilla("Ojos", Iconos.ver, "Más brillo y detalle en la mirada", true, { it.ojos }, { a, v -> a.copy(ojos = v) }),
     Perilla("Dientes", Iconos.diente, "Blanquea sin que se vea pintado", true, { it.dientes }, { a, v -> a.copy(dientes = v) }),
@@ -235,21 +238,22 @@ private class Historia {
 fun ElegirParaEditar(medios: List<Medio>, volver: () -> Unit, elegir: (Medio) -> Unit) {
     val fotos = remember(medios) { medios.filter { !it.esVideo }.sortedByDescending { it.momento } }
     Marco("Elige una foto", volver) { relleno ->
+        val (lista, albumes) = porAlbum(fotos)
         if (fotos.isEmpty()) Vacio(relleno, "No hay fotos")
-        else LazyVerticalGrid(
+        else Column(Modifier.fillMaxSize().padding(relleno.soloArriba())) { albumes(); LazyVerticalGrid(
             GridCells.Adaptive(110.dp),
-            Modifier.fillMaxSize().padding(relleno.soloArriba()),
+            Modifier.fillMaxSize(),
             contentPadding = relleno.alFondo(6.dp, 6.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            items(fotos, key = { it.id }) { m ->
+            items(lista, key = { it.id }) { m ->
                 Box(
                     Modifier.aspectRatio(1f).clip(RoundedCornerShape(14.dp))
                         .background(MaterialTheme.colorScheme.surfaceVariant).clickable { elegir(m) },
                 ) { Foto(m, 256, Modifier.fillMaxSize(), ContentScale.Crop) }
             }
-        }
+        } }
     }
 }
 
@@ -265,7 +269,7 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
     var antes by remember { mutableStateOf(false) }
     var salir by remember { mutableStateOf(false) }
     var guardando by remember { mutableStateOf(false) }
-    var guardada by remember { mutableStateOf<Uri?>(null) }
+    var guardada by remember { mutableStateOf<Guardada?>(null) }
     var compartiendo by remember { mutableStateOf<Uri?>(null) }
     var ultimaGuardada by remember { mutableStateOf(Edicion()) }
     var vista by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -306,7 +310,17 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
         if (t == null) return@LaunchedEffect
         snapshotFlow { Triple(h.actual, pestana == Pestana.Recortar, antes) }.conflate().collect { (ed, entera, a) ->
             vista = withContext(Dispatchers.Default) {
-                t.aplicar(if (a) ed.soloEncuadre() else ed, recortar = !entera).asImageBitmap()
+                try {
+                    t.aplicar(if (a) ed.soloEncuadre() else ed, recortar = !entera).asImageBitmap()
+                } catch (x: kotlinx.coroutines.CancellationException) {
+                    throw x
+                } catch (x: Throwable) {
+                    null
+                }
+            } ?: vista.also {
+                // Un cambio que no se puede dibujar se deshace: cerrar la app perdería toda la edición.
+                Avisos.mostrar("No pude aplicar ese cambio, así que lo deshice")
+                if (h.actual == ed && h.puedeDeshacer) h.deshacer()
             }
         }
     }
@@ -326,9 +340,9 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
                 ultimaGuardada = ed
                 alGuardar()
             } catch (x: Exception) {
-                Toast.makeText(c, x.message ?: "No pude guardar la foto", Toast.LENGTH_LONG).show()
+                Avisos.mostrar(x.message ?: "No pude guardar la foto")
             } catch (x: OutOfMemoryError) {
-                Toast.makeText(c, "No alcanzó la memoria. Cierra otras apps e intenta de nuevo", Toast.LENGTH_LONG).show()
+                Avisos.mostrar("No alcanzó la memoria. Cierra otras apps e intenta de nuevo")
             }
             guardando = false
         }
@@ -344,9 +358,9 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
             } catch (x: kotlinx.coroutines.CancellationException) {
                 throw x
             } catch (x: Exception) {
-                Toast.makeText(c, "No pude hacerlo en esta foto", Toast.LENGTH_LONG).show()
+                Avisos.mostrar("No pude hacerlo en esta foto")
             } catch (x: OutOfMemoryError) {
-                Toast.makeText(c, "No alcanzó la memoria. Cierra otras apps e intenta de nuevo", Toast.LENGTH_LONG).show()
+                Avisos.mostrar("No alcanzó la memoria. Cierra otras apps e intenta de nuevo")
             } finally {
                 ocupado = null
             }
@@ -359,7 +373,7 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
         if (que.isEmpty()) return
         trabajar("Borrando…") {
             val b = withContext(Dispatchers.Default) { t0.borrar(h.actual, que) }
-            if (b == null) Toast.makeText(c, "Es muy grande para rellenarlo. Bórralo por partes", Toast.LENGTH_LONG).show()
+            if (b == null) Avisos.mostrar("Es muy grande para rellenarlo. Bórralo por partes")
             else {
                 h.cambiar(h.actual.copy(arreglos = h.actual.arreglos + b))
                 pintado = emptyList()
@@ -367,27 +381,32 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
         }
     }
 
-    fun elegirFondo(f: Fondo) {
+    fun elegirFondo(f: Fondo, comprobar: Boolean = false) {
         val t0 = t ?: return
-        if (f.mascara != null || f.modo == ModoFondo.Igual) {
+        if (!comprobar && f.mascara != null || f.modo == ModoFondo.Igual) {
             h.cambiar(h.actual.copy(fondo = f))
             return
         }
-        trabajar("Buscando a la persona…") {
+        trabajar(if (f.mascara == null) "Buscando a la persona…" else "Abriendo la foto…") {
+            // Una descarga cortada se descubre aquí, y no al dibujar.
+            if (comprobar) withContext(Dispatchers.IO) { f.foto?.abrir?.invoke(60_000)?.recycle() }
+            if (f.mascara != null) {
+                h.cambiar(h.actual.copy(fondo = f))
+                return@trabajar
+            }
             val m = withContext(Dispatchers.Default) { Caras.persona(t0.arreglada(h.actual), h.actual.giros) }
             if (m.vacia) {
                 conserva = true
-                Toast.makeText(c, "No encontré una persona. Pinta con el dedo lo que quieres conservar", Toast.LENGTH_LONG).show()
+                Avisos.mostrar("No encontré una persona. Pinta con el dedo lo que quieres conservar")
             }
             h.cambiar(h.actual.copy(fondo = f.copy(mascara = m)))
         }
     }
     val otraFoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) elegirFondo(h.actual.fondo.copy(modo = ModoFondo.Foto, foto = FotoFondo { n -> Taller.abrir(c.applicationContext, uri, n) }))
+        if (uri != null) elegirFondo(h.actual.fondo.copy(modo = ModoFondo.Foto, foto = FotoFondo { n -> Taller.abrir(c.applicationContext, uri, n) }), comprobar = true)
     }
 
     LaunchedEffect(pestana, t, e.arreglos, e.giros) {
-        if (pestana != Pestana.Borrar) pintado = emptyList()
         if (pestana != Pestana.Fondo) conserva = null
         val clave = listOf(h.actual.arreglos, h.actual.giros)
         if (pestana != Pestana.Retrato || t == null || caras?.first == clave) return@LaunchedEffect
@@ -440,7 +459,12 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
             ) {
                 BotonIcono(Iconos.cerrar, "Salir", { intentarSalir() })
                 Spacer(Modifier.weight(1f))
-                BotonIcono(Iconos.deshacer, "Deshacer", { h.deshacer() }, enabled = h.puedeDeshacer)
+                // Mientras hay pintura sin aplicar, deshacer quita el último trazo.
+                val conPintura = pestana == Pestana.Borrar && pintado.isNotEmpty()
+                BotonIcono(
+                    Iconos.deshacer, if (conPintura) "Deshacer el último trazo" else "Deshacer",
+                    { if (conPintura) pintado = pintado.dropLast(1) else h.deshacer() }, enabled = conPintura || h.puedeDeshacer,
+                )
                 BotonIcono(Iconos.rehacer, "Rehacer", { h.rehacer() }, enabled = h.puedeRehacer)
                 LetraContenida(1.3f) {
                     Button(onClick = { guardar() }, enabled = e != ultimaGuardada && !guardando) {
@@ -463,7 +487,7 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
                     alTrazo = { trazoVivo = it },
                     alPintar = { pintado = pintado + it },
                     alElegir = { elegido = it },
-                    alAviso = { Toast.makeText(c, it, Toast.LENGTH_SHORT).show() },
+                    alAviso = { Avisos.mostrar(it) },
                 )
                 if (e != Edicion() && pestana != Pestana.Recortar) Box(
                     Modifier.align(Alignment.BottomEnd).padding(16.dp).size(50.dp).clip(CircleShape)
@@ -474,7 +498,15 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
                                 tryAwaitRelease()
                                 antes = false
                             })
-                        }.semantics { contentDescription = "Mantén presionado para ver el antes" },
+                        }.semantics {
+                            contentDescription = if (antes) "Viendo el antes" else "Mantén presionado para ver el antes"
+                            role = Role.Button
+                            // Con TalkBack no se puede mantener presionado: un toque cambia y otro vuelve.
+                            onClick("Ver el antes o el después") {
+                                antes = !antes
+                                true
+                            }
+                        },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Iconos.comparar, null, Modifier.size(25.dp), tint = Color.White) }
                 if (antes) Text(
@@ -567,15 +599,21 @@ fun Editor(m: Medio, alGuardar: () -> Unit, cerrar: () -> Unit) {
     )
     compartiendo?.let { uri ->
         Compartir(
-            listOf(recienCreado(uri, m.nombre.substringBeforeLast('.') + Taller.MARCA + if (ultimaGuardada.transparente) ".png" else ".jpg", false)),
-            { Toast.makeText(c, it, Toast.LENGTH_LONG).show() },
+            listOf(recienCreado(uri, m.nombre.substringBeforeLast('.') + Taller.MARCA + if (c.contentResolver.getType(uri) == "image/png") ".png" else ".jpg", false)),
+            { Avisos.mostrar(it) },
         ) { compartiendo = null }
     }
-    guardada?.let { uri ->
+    guardada?.let { g ->
+        val uri = g.uri
         AlertDialog(
             onDismissRequest = { guardada = null },
             title = { Text("Foto guardada") },
-            text = { Text("Quedó como una copia en tu galería. La original no cambió.") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Quedó como una copia en tu galería, de ${g.ancho} × ${g.alto}. La original no cambió.")
+                    g.pierde?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
             confirmButton = { Button(onClick = cerrar) { Text("Listo") } },
             dismissButton = {
                 TextButton(onClick = { guardada = null }) { Text("Seguir editando") }
@@ -595,6 +633,7 @@ private fun Lienzo(
 ) {
     val alcance = rememberCoroutineScope()
     val zoom = remember { Zoom() }
+    val fila = remember { Mutex() }
     var caja by remember { mutableStateOf(IntSize.Zero) }
     val d = LocalDensity.current
     val radio = with(d) { (6 + tamano * 34).dp.toPx() }
@@ -650,14 +689,19 @@ private fun Lienzo(
     }
 
     fun pintarPersona(puntos: List<Offset>) {
-        val m = h.actual.fondo.mascara ?: return
+        if (h.actual.fondo.mascara == null) return
         val agrega = conserva ?: return
         val fr = FloatArray(puntos.size * 2) { aFoto(puntos[it / 2]).let { o -> if (it % 2 == 0) o.x else o.y } }
         val r = largo(radio)
         alcance.launch {
-            val nueva = withContext(Dispatchers.Default) { m.pintar(fr, r, agrega, Taller.plano(t.arreglada(h.actual), max(m.w, m.h))) }
-            // Si mientras tanto se pintó otro trazo, este se suma a lo último.
-            if (h.actual.fondo.mascara === m) h.cambiar(h.actual.copy(fondo = h.actual.fondo.copy(mascara = nueva)))
+            // En fila: cada trazo parte de como quedó el anterior, por rápido que se pinte.
+            fila.withLock {
+                val ultima = h.actual.fondo.mascara ?: return@withLock
+                val nueva = withContext(Dispatchers.Default) {
+                    ultima.pintar(fr, r, agrega, Taller.plano(t.arreglada(h.actual), max(ultima.w, ultima.h)))
+                }
+                if (h.actual.fondo.mascara === ultima) h.cambiar(h.actual.copy(fondo = h.actual.fondo.copy(mascara = nueva)))
+            }
         }
     }
 
@@ -1058,6 +1102,7 @@ private fun PanelFiltros(h: Historia, t: Taller) {
         }
     }
     val forma = RoundedCornerShape(20.dp)
+    var nombrando by remember { mutableStateOf<EstiloMio?>(null) }
     val puesto = estilos.firstOrNull { it.esIgual(e) }
 
     @Composable
@@ -1096,12 +1141,34 @@ private fun PanelFiltros(h: Historia, t: Taller) {
         }
     }
     val conAspecto = e.filtro != Filtro.Original || e.ajustes != Ajustes() || !e.colores.nada || !e.efectos.nada
-    if (puesto != null) TextButton(onClick = { guardarEstilos(estilos - puesto) }, colors = textoRojo()) {
-        Text("Eliminar «${puesto.nombre}»")
+    if (puesto != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { nombrando = puesto }) { Text("Cambiar nombre") }
+        var seguro by remember(puesto) { mutableStateOf(false) }
+        TextButton(onClick = { if (seguro) guardarEstilos(estilos - puesto) else seguro = true }, colors = textoRojo()) {
+            Text(if (seguro) "Sí, eliminar" else "Eliminar")
+        }
     } else if (conAspecto) TextButton(onClick = {
         val n = (estilos.mapNotNull { it.nombre.removePrefix("Mío ").toIntOrNull() }.maxOrNull() ?: 0) + 1
-        guardarEstilos(listOf(EstiloMio.de("Mío $n", h.actual)) + estilos)
+        val nuevo = EstiloMio.de("Mío $n", h.actual)
+        guardarEstilos(listOf(nuevo) + estilos)
+        nombrando = nuevo
     }) { Text("Guardar como estilo mío") }
+    nombrando?.let { x ->
+        var nombre by remember(x) { mutableStateOf(x.nombre) }
+        AlertDialog(
+            onDismissRequest = { nombrando = null }, modifier = Modifier.imePadding(),
+            title = { Text("Nombre del estilo") },
+            text = { OutlinedTextField(nombre, { nombre = it.replace("|", "").replace("\n", "").take(24) }, singleLine = true, shape = RoundedCornerShape(18.dp)) },
+            confirmButton = {
+                Button(onClick = {
+                    val n = nombre.trim()
+                    nombrando = null
+                    if (n.isNotEmpty() && estilos.none { it != x && it.nombre == n }) guardarEstilos(estilos.map { if (it == x) it.copy(nombre = n) else it })
+                    else if (n.isNotEmpty()) Avisos.mostrar("Ya tienes un estilo con ese nombre")
+                }) { Text("Listo") }
+            },
+        )
+    }
     if (e.filtro != Filtro.Original) Deslizador("Fuerza", e.fuerzaFiltro, 0f..1f, { h.fijar() }) {
         h.actual = h.actual.copy(fuerzaFiltro = it)
     }
@@ -1116,14 +1183,18 @@ private fun <T> PanelPerillas(
     val ultimo by rememberUpdatedState(actual)
     val tonos = brillo()
     val pista = MaterialTheme.colorScheme.onBackground.copy(alpha = .14f)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         itemsIndexed(lista) { i, x ->
             val v = x.leer(actual)
             val si = i == cual
             // Cada control es un reloj: el arco muestra cuánto se movió y hacia qué lado.
+            Column(
+                Modifier.width(78.dp).clip(RoundedCornerShape(18.dp)).selectable(si, role = Role.Tab) { elegir(i) }
+                    .semantics { contentDescription = x.nombre },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
             Box(
-                Modifier.size(58.dp).clip(CircleShape).selectable(si, role = Role.Tab) { elegir(i) }
-                    .semantics { contentDescription = x.nombre }
+                Modifier.size(54.dp)
                     .drawBehind {
                         val g = 3.5.dp.toPx()
                         val m = Offset(g, g)
@@ -1139,7 +1210,14 @@ private fun <T> PanelPerillas(
             ) {
                 if (si && v != 0f) LetraContenida(1.1f) {
                     Text("${(v * 100).roundToInt()}", color = tinteElegido(true), fontWeight = FontWeight.Bold)
-                } else Icon(x.icono, null, Modifier.size(25.dp), tint = tinteElegido(si))
+                } else Icon(x.icono, null, Modifier.size(24.dp), tint = tinteElegido(si))
+            }
+            LetraContenida(1.05f) {
+                Text(
+                    x.nombre, Modifier.padding(top = 4.dp), maxLines = 2, textAlign = TextAlign.Center, color = tinteElegido(si),
+                    style = MaterialTheme.typography.labelSmall, overflow = TextOverflow.Ellipsis,
+                )
+            }
             }
         }
     }
@@ -1169,10 +1247,10 @@ private fun FormaEnfoque(h: Historia) {
 private fun ColumnScope.PanelBorrar(
     tamano: Float, cambiar: (Float) -> Unit, hay: Boolean, limpiar: () -> Unit, borrar: () -> Unit,
 ) {
-    if (!hay) Apagado("Pinta encima de lo que sobra, o enciérralo en un círculo")
+    if (!hay) Apagado("Pinta encima de lo que sobra, o enciérralo en un círculo. Con dos dedos acercas la foto")
     PanelPincel(null, tamano, cambiar, null, {})
     if (hay) Row(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        TextButton(onClick = limpiar) { Text("Limpiar", maxLines = 1) }
+        TextButton(onClick = limpiar) { Text("Borrar trazos", maxLines = 1) }
         Button(onClick = borrar, modifier = Modifier.weight(1f)) {
             Icon(Iconos.quitar, null, Modifier.size(22.dp))
             Text("Quitar de la foto", maxLines = 1)
@@ -1439,7 +1517,7 @@ private fun DialogoTexto(l: Letrero, cerrar: () -> Unit, listo: (String) -> Unit
         onDismissRequest = cerrar,
         modifier = Modifier.imePadding(),
         title = { Text("Texto") },
-        text = { OutlinedTextField(texto, { texto = it }, placeholder = { Text("Escribe aquí") }, maxLines = 4) },
+        text = { OutlinedTextField(texto, { texto = it }, shape = RoundedCornerShape(18.dp), placeholder = { Text("Escribe aquí") }, maxLines = 4) },
         confirmButton = { TextButton(onClick = { listo(texto) }) { Text("Listo") } },
         dismissButton = { TextButton(onClick = cerrar) { Text("Cancelar") } },
     )

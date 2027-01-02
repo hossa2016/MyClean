@@ -47,6 +47,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -276,6 +278,8 @@ private fun Titulo(texto: String) = Text(
     texto, Modifier.padding(vertical = 10.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
 )
 
+private class Loseta(val icono: ImageVector, val tono: Color, val titulo: String, val texto: String, val pantalla: Pantalla)
+
 private fun LazyListScope.crear(modelo: Modelo) {
     fun ir(p: Pantalla): () -> Unit = { modelo.pantalla = p }
     item(key = "titulo") { Titulo("Crear") }
@@ -286,12 +290,30 @@ private fun LazyListScope.crear(modelo: Modelo) {
         )
     }
     item(key = "herramientas") {
-        Grupo("Herramientas") {
-            Fila(Iconos.qr, Tonos.fotos, "Escáner", "Códigos QR de menús y documentos", ir(Pantalla.Escaner))
-            Fila(Iconos.documento, Tonos.videos, "Fotos a PDF", "Recibos y documentos en un archivo", ir(Pantalla.Pdf))
-            Fila(Iconos.rejilla, Tonos.apps, "Collage", "Une de 2 a 6 fotos", ir(Pantalla.Collage))
-            Fila(Iconos.video, Tonos.videos, "Fotos a video", "Tus fotos con movimiento y música", ir(Pantalla.FotosVideo))
-            Fila(Iconos.tijeras, Tonos.fotos, "Recortar video", "Quita partes o saca una foto", ir(Pantalla.Cortar), ultima = true)
+        val lista = listOf(
+            Loseta(Iconos.video, Tonos.videos, "Fotos a video", "Con música", Pantalla.FotosVideo),
+            Loseta(Iconos.qr, Tonos.fotos, "Escáner", "QR y documentos", Pantalla.Escaner),
+            Loseta(Iconos.rejilla, Tonos.apps, "Collage", "De 2 a 6 fotos", Pantalla.Collage),
+            Loseta(Iconos.documento, Tonos.videos, "Fotos a PDF", "Recibos y papeles", Pantalla.Pdf),
+            Loseta(Iconos.tijeras, Tonos.fotos, "Recortar video", "O sacar una foto", Pantalla.Cortar),
+            Loseta(Iconos.comprimir, Tonos.apps, "Comprimir", "Videos livianos", Pantalla.Comprimir),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            lista.chunked(2).forEach { par ->
+                Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(12.dp)) {
+                    par.forEach { x ->
+                        Column(
+                            Modifier.weight(1f).fillMaxHeight().cristal(RoundedCornerShape(24.dp)).clickable(role = Role.Button, onClick = ir(x.pantalla))
+                                .padding(16.dp),
+                            Arrangement.spacedBy(6.dp),
+                        ) {
+                            Ficha(x.icono, x.tono)
+                            LetraContenida(1.3f) { Text(x.titulo, fontWeight = FontWeight.SemiBold) }
+                            LetraContenida(1.3f) { Apagado(x.texto) }
+                        }
+                    }
+                }
+            }
         }
     }
     val recuerdos = modelo.resumen.recuerdos

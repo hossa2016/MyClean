@@ -14,7 +14,6 @@ import android.os.Process
 import android.provider.Settings
 import android.text.format.DateUtils
 import android.text.format.Formatter
-import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -213,7 +212,7 @@ internal fun abrir(c: Context, intent: Intent, siFalla: String) {
     try {
         c.startActivity(intent)
     } catch (e: Exception) {
-        Toast.makeText(c, siFalla, Toast.LENGTH_LONG).show()
+        Avisos.mostrar(siFalla)
     }
 }
 

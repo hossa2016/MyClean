@@ -41,6 +41,32 @@ class NuevasTest {
     }
 
     @Test
+    fun unRelojAdelantadoNoVaciaLaPapelera() {
+        val p = PapeleraArchivos(listOf(dir.root))
+        val dia = 86_400_000L
+        p.mover(crear("a.zip", "x"), 100 * dia)
+        p.caducar(101 * dia)
+        // La fecha salta un año: no se cree de una vez.
+        p.caducar(466 * dia)
+        assertEquals(1, p.lista().size)
+        // Vuelve a la hora buena: todo sigue.
+        p.caducar(102 * dia)
+        assertEquals(1, p.lista().size)
+        // Pasan de verdad dos meses sin abrir la app: a los tres días se cree.
+        p.caducar(165 * dia)
+        assertEquals(1, p.lista().size)
+        p.caducar(169 * dia)
+        assertEquals(0, p.lista().size)
+    }
+
+    @Test
+    fun laCopiaPrivadaNoSaleParaBorrar() {
+        crear("Download/Iris/Copia privada.lfcopia", "x".repeat(500))
+        crear("Download/otro.zip", "x".repeat(500))
+        assertEquals(listOf("otro.zip"), BuscaArchivos.buscar(listOf(dir.root), 1).map { it.nombre })
+    }
+
+    @Test
     fun laPapeleraCaducaYNoSaleEnLasBusquedas() {
         val p = PapeleraArchivos(listOf(dir.root))
         val dia = 86_400_000L

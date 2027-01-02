@@ -23,6 +23,12 @@ class ServicioVideo : Service() {
     private val alcance = MainScope()
     private var mirando = false
 
+    /** Con la pantalla apagada el procesador se duerme aunque haya un servicio a la vista. */
+    private val despierto by lazy {
+        getSystemService(android.os.PowerManager::class.java)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "Iris:video").apply { setReferenceCounted(false) }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -32,12 +38,14 @@ class ServicioVideo : Service() {
         startForeground(NUMERO, aviso(k), tipo)
         if (!mirando) {
             mirando = true
+            despierto.acquire(3 * 60 * 60 * 1000L)
             alcance.launch {
                 val gestor = getSystemService(NotificationManager::class.java)
                 while (k.trabajando) {
                     gestor.notify(NUMERO, aviso(k))
                     delay(1000)
                 }
+                if (!aLaVista()) k.cierre?.let { gestor.notify(NUMERO + 1, terminado(it)) }
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
@@ -53,8 +61,16 @@ class ServicioVideo : Service() {
 
     override fun onDestroy() {
         alcance.cancel()
+        if (despierto.isHeld) despierto.release()
         super.onDestroy()
     }
+
+    private fun aLaVista() = android.app.ActivityManager.RunningAppProcessInfo().also { android.app.ActivityManager.getMyMemoryState(it) }
+        .importance <= android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+
+    private fun terminado(texto: String): Notification = NotificationCompat.Builder(this, CANAL)
+        .setSmallIcon(R.drawable.ic_aviso).setContentTitle(texto).setAutoCancel(true)
+        .setContentIntent(PendingIntent.getActivity(this, 3, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
 
     private fun aviso(k: Compresor): Notification {
         getSystemService(NotificationManager::class.java).createNotificationChannel(

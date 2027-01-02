@@ -90,6 +90,8 @@ class Compresor private constructor(private val app: Application) {
         resultados = emptyList()
         cuantos = lista.size
         actual = lista.firstOrNull() ?: return
+        cierre = null
+        anotar("la compresión de videos")
         tarea = alcance.launch {
             try {
                 lista.forEachIndexed { i, m ->
@@ -112,7 +114,10 @@ class Compresor private constructor(private val app: Application) {
                 }
             } finally {
                 actual = null
-                temporal().delete()
+                val bien = resultados.count { it.error == null }
+                cierre = if (resultados.size < lista.size) null else if (bien == lista.size) "Listo: ${cuantos(bien, "video comprimido", "videos comprimidos")}"
+                else "Terminé: $bien de ${lista.size} videos comprimidos"
+                anotar(null)
             }
         }
         ServicioVideo.empezar(app)
@@ -126,11 +131,14 @@ class Compresor private constructor(private val app: Application) {
         }
         cortando = true
         avance = 0f
+        cierre = null
+        anotar("el recorte de un video")
         tarea = alcance.launch {
             var uri: Uri? = null
             var error: String? = null
+            var listo = false
+            val salida = temporal()
             try {
-                val salida = temporal()
                 val origen = m.peso * 8000 / m.duracion.coerceAtLeast(1)
                 val libre = StatFs(app.cacheDir.path).availableBytes
                 check(libre > m.peso * 2 * (hasta - desde) / m.duracion.coerceAtLeast(1) + 200_000_000) {
@@ -141,17 +149,22 @@ class Compresor private constructor(private val app: Application) {
                     val (_, _, dur) = datos { it.setDataSource(salida.path) }
                     check(abs(dur - (hasta - desde)) <= 1500) { "El resultado quedó incompleto" }
                     FechaMp4.poner(salida, m.momento)
-                    guardar(m, salida, "recortado")
+                    guardar(m, salida, "recortado", { uri = it }) { ensureActive() }
                 }
+                listo = true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 error = e.message ?: "No se pudo recortar"
             } finally {
+                // Cancelado cuando ya se estaba guardando: tampoco se deja suelto en la galería.
+                if (!listo) uri?.let { resolver.delete(it, null, null) }
                 cortando = false
-                temporal().delete()
+                salida.delete()
+                cierre = if (listo) "Listo: tu video quedó recortado" else if (error != null) "No pude recortar el video" else null
+                anotar(null)
             }
-            alTerminar(uri, error)
+            alTerminar(if (listo) uri else null, error)
         }
         ServicioVideo.empezar(app)
     }
@@ -179,6 +192,8 @@ class Compresor private constructor(private val app: Application) {
         creado = null
         avisoCreado = null
         avance = 0f
+        cierre = null
+        anotar("el video con tus fotos")
         tarea = alcance.launch {
             val salida = temporal()
             val base = File(app.cacheDir, "base_video.png")
@@ -186,7 +201,6 @@ class Compresor private constructor(private val app: Application) {
             var listo = false
             try {
                 withContext(Dispatchers.IO) {
-                    salida.delete()
                     check(StatFs(app.cacheDir.path).availableBytes > BITS_FOTOS / 8 * (m.totalUs / 1_000_000) * 2 + 200_000_000) {
                         "No hay espacio libre suficiente"
                     }
@@ -203,7 +217,7 @@ class Compresor private constructor(private val app: Application) {
                 withContext(Dispatchers.IO) {
                     revisar(salida, m, musica != null)
                     val hoy = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH.mm"))
-                    uri = guardar(salida, "Video $hoy", "Movies/Iris/", System.currentTimeMillis()) { ensureActive() }
+                    uri = guardar(salida, "Video $hoy", "Movies/Iris/", System.currentTimeMillis(), { uri = it }) { ensureActive() }
                 }
                 creado = uri
                 listo = true
@@ -220,6 +234,8 @@ class Compresor private constructor(private val app: Application) {
                 creando = false
                 salida.delete()
                 base.delete()
+                cierre = if (listo) "Listo: tu video quedó guardado" else if (avisoCreado?.startsWith("Cancelado") == true) null else "No pude crear el video"
+                anotar(null)
             }
         }
         ServicioVideo.empezar(app)
@@ -265,7 +281,26 @@ class Compresor private constructor(private val app: Application) {
 
     val trabajando: Boolean get() = tarea?.isActive == true
 
-    private fun temporal() = File(app.cacheDir, "comprimiendo.mp4")
+    /** Uno por trabajo: si no, el que termina le borraría el archivo al que acaba de empezar. */
+    private fun temporal() = File(app.cacheDir, "comprimiendo_${java.util.UUID.randomUUID()}.mp4")
+
+    private val ajustes = app.getSharedPreferences("limpia", Application.MODE_PRIVATE)
+
+    /** Cómo terminó lo último, para avisar si la app no está a la vista. */
+    @Volatile var cierre: String? = null
+        private set
+
+    /** Deja anotado qué se está haciendo: si Android cierra la app a la mitad, al volver se puede decir. */
+    private fun anotar(que: String?) = ajustes.edit().putString("en_proceso", que).apply()
+
+    /** Lo que quedó interrumpido la vez pasada, una sola vez. */
+    fun interrumpido(): String? {
+        if (trabajando) return null
+        val q = ajustes.getString("en_proceso", null) ?: return null
+        anotar(null)
+        app.cacheDir.listFiles().orEmpty().filter { it.name.startsWith("comprimiendo") }.forEach { it.delete() }
+        return q
+    }
 
     private fun datos(poner: (MediaMetadataRetriever) -> Unit): Triple<Int, Int, Long> {
         val r = MediaMetadataRetriever()
@@ -297,8 +332,30 @@ class Compresor private constructor(private val app: Application) {
 
     private suspend fun uno(m: Medio, c: Calidad): Comprimido {
         val salida = temporal()
-        val (w, h, dur) = withContext(Dispatchers.IO) {
+        var copia: Uri? = null
+        var listo = false
+        try {
+            val r = uno(m, c, salida) { copia = it }
+            listo = true
+            return r
+        } finally {
+            if (!listo) copia?.let { resolver.delete(it, null, null) }
             salida.delete()
+        }
+    }
+
+    private fun conSonido(poner: (MediaMetadataRetriever) -> Unit): Boolean {
+        val r = MediaMetadataRetriever()
+        return try {
+            poner(r)
+            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
+        } finally {
+            r.release()
+        }
+    }
+
+    private suspend fun uno(m: Medio, c: Calidad, salida: File, creada: (Uri) -> Unit): Comprimido {
+        val (w, h, dur) = withContext(Dispatchers.IO) {
             datos { it.setDataSource(app, m.uri) }
         }
         check(w > 0 && h > 0 && dur > 0) { "No pude leer el video" }
@@ -315,9 +372,10 @@ class Compresor private constructor(private val app: Application) {
             val (nw, nh, nuevaDur) = datos { it.setDataSource(salida.path) }
             check(abs(nuevaDur - dur) <= maxOf(1500L, dur / 50)) { "El resultado quedó incompleto" }
             check(nw > 0 && nh > 0 && (nw > nh) == (w > h)) { "El resultado quedó mal orientado" }
+            check(!conSonido { it.setDataSource(app, m.uri) } || conSonido { it.setDataSource(salida.path) }) { "La copia quedó sin sonido" }
             check(peso < m.peso * 9 / 10) { "Ya estaba bien comprimido" }
             FechaMp4.poner(salida, m.momento)
-            val uri = guardar(m, salida, "${c.lado}p")
+            val uri = guardar(m, salida, "${c.lado}p", creada) { ensureActive() }
             Comprimido(m, peso, null, ContentUris.parseId(uri), esHdr(m))
         }
     }
@@ -347,6 +405,7 @@ class Compresor private constructor(private val app: Application) {
         composicion: Composition, salida: File, tipo: String, bits: Int, fallo: () -> String, mirar: (Transformer) -> Float?,
     ) = withContext(Dispatchers.Main) {
         var transformador: Transformer? = null
+        val inicio = System.nanoTime()
         val vigia = launch {
             while (true) {
                 delay(250)
@@ -366,6 +425,7 @@ class Compresor private constructor(private val app: Application) {
                     )
                     .addListener(object : Transformer.Listener {
                         override fun onCompleted(composition: Composition, exportResult: ExportResult) {
+                            android.util.Log.i("Iris", "video hecho con ${exportResult.videoEncoderName} en ${(System.nanoTime() - inicio) / 1_000_000} ms")
                             if (espera.isActive) espera.resume(Unit)
                         }
 
@@ -392,12 +452,12 @@ class Compresor private constructor(private val app: Application) {
         }
     }
 
-    private fun guardar(m: Medio, archivo: File, marca: String): Uri = guardar(
+    private fun guardar(m: Medio, archivo: File, marca: String, creada: (Uri) -> Unit, seguir: () -> Unit): Uri = guardar(
         archivo, "${m.nombre.substringBeforeLast('.')}_$marca",
-        m.carpeta.takeIf { p -> listOf("DCIM/", "Movies/", "Pictures/").any { p.startsWith(it) } } ?: "Movies/Iris/", m.momento,
+        m.carpeta.takeIf { p -> listOf("DCIM/", "Movies/", "Pictures/").any { p.startsWith(it) } } ?: "Movies/Iris/", m.momento, creada, seguir,
     )
 
-    private fun guardar(archivo: File, nombre: String, carpeta: String, momento: Long, seguir: () -> Unit = {}): Uri {
+    private fun guardar(archivo: File, nombre: String, carpeta: String, momento: Long, creada: (Uri) -> Unit, seguir: () -> Unit): Uri {
         val base = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val valores = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "$nombre.mp4")
@@ -407,19 +467,20 @@ class Compresor private constructor(private val app: Application) {
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val uri = checkNotNull(resolver.insert(base, valores)) { "No pude guardar el resultado" }
+        creada(uri)
         try {
-            checkNotNull(resolver.openOutputStream(uri)) { "No pude guardar el resultado" }
-                .use { s ->
-                    archivo.inputStream().use { e ->
-                        val b = ByteArray(1 shl 18)
-                        while (true) {
-                            seguir()
-                            val n = e.read(b)
-                            if (n < 0) break
-                            s.write(b, 0, n)
-                        }
-                    }
-                }
+            val antes = java.security.MessageDigest.getInstance("SHA-256")
+            checkNotNull(resolver.openFileDescriptor(uri, "w")) { "No pude guardar el resultado" }.use { fd ->
+                java.io.FileOutputStream(fd.fileDescriptor).let { s -> copiar(archivo.inputStream(), seguir) { b, n ->
+                    antes.update(b, 0, n)
+                    s.write(b, 0, n)
+                } }
+                // De la memoria al disco: un apagón justo ahora no debe dejar un video a medias.
+                fd.fileDescriptor.sync()
+            }
+            val despues = java.security.MessageDigest.getInstance("SHA-256")
+            copiar(checkNotNull(resolver.openInputStream(uri)) { "No pude guardar el resultado" }, seguir) { b, n -> despues.update(b, 0, n) }
+            check(antes.digest().contentEquals(despues.digest())) { "El video no quedó bien guardado. Intenta de nuevo" }
             val listo = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
             check(resolver.update(uri, listo, null, null) == 1) { "No pude guardar el resultado" }
         } catch (e: Exception) {
@@ -427,6 +488,16 @@ class Compresor private constructor(private val app: Application) {
             throw e
         }
         return uri
+    }
+
+    private inline fun copiar(de: java.io.InputStream, seguir: () -> Unit, usar: (ByteArray, Int) -> Unit) = de.use { e ->
+        val b = ByteArray(1 shl 18)
+        while (true) {
+            seguir()
+            val n = e.read(b)
+            if (n < 0) break
+            usar(b, n)
+        }
     }
 
     companion object {

@@ -45,6 +45,9 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     private val cache = CacheHuellas(app)
     val compresor = Compresor.de(app)
 
+    /** Un video que no alcanzó a terminar porque Android cerró la app. */
+    var interrumpido by mutableStateOf<String?>(null)
+
     var pantalla by mutableStateOf(Pantalla.Inicio)
     var seccion by mutableStateOf(Seccion.Limpiar)
     var editando by mutableStateOf<Medio?>(null)
@@ -176,11 +179,23 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         if (p == Pantalla.Deslizar) recordarDeslizar(ids)
     }
 
-    /** Android puede cerrar la app a mitad de la revisión: lo ya decidido no se pierde. */
+    private var anotando: Job? = null
+
+    /**
+     * Android puede cerrar la app a mitad de la revisión: lo ya decidido no se pierde. Con miles de fotos hacerlo en
+     * cada gesto daría tirones, así que se junta lo de un momento y se anota fuera de la pantalla.
+     */
     private fun recordarDeslizar(ids: Set<Long>) {
-        val claves: Set<String> = if (ids.isEmpty()) emptySet()
-        else medios.filter { it.id in ids }.mapTo(HashSet()) { Marcas.recordar(it.id, it.peso, it.modificado) }
-        ajustes.edit().putStringSet("deslizar", claves).apply()
+        val lista = medios
+        anotando?.cancel()
+        anotando = viewModelScope.launch {
+            kotlinx.coroutines.delay(250)
+            withContext(Dispatchers.Default) {
+                val claves: Set<String> = if (ids.isEmpty()) emptySet()
+                else lista.filter { it.id in ids }.mapTo(HashSet()) { Marcas.recordar(it.id, it.peso, it.modificado) }
+                ajustes.edit().putStringSet("deslizar", claves).apply()
+            }
+        }
     }
 
     // ---------- Lectura y análisis ----------
@@ -526,7 +541,6 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     // ---------- Limpieza guiada ----------
 
     var pasoGuia by mutableStateOf(0)
-    private var capturasMarcadas = false
 
     /** Lo liberado desde que empezó este recorrido. */
     var liberadoGuia by mutableStateOf(0L)
@@ -538,15 +552,8 @@ class Modelo(app: Application) : AndroidViewModel(app) {
         vioWhatsApp = false
         liberadoGuia = 0
         pasoGuia = 0
-        capturasMarcadas = false
     }
 
-    /** Una sola vez por recorrido: si no, al volver de ver una foto se marcaría otra vez lo que se quitó. */
-    fun marcarCapturasViejas(lista: List<Medio>) {
-        if (capturasMarcadas) return
-        capturasMarcadas = true
-        marcarTodas(Pantalla.Capturas, lista)
-    }
 
     /** A dónde vuelve la flecha: normalmente al inicio, o a la limpieza guiada si se vino de ahí. */
     private var regreso = Pantalla.Inicio
@@ -557,6 +564,11 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     }
 
     fun atras() {
+        // Lo que mandó otra app no se queda en el teléfono más de lo necesario.
+        if (pantalla == Pantalla.Recibido && !compresor.trabajando) viewModelScope.launch(Dispatchers.IO) {
+            Recibidos.limpiar(getApplication())
+            SinUbicacion.limpiarViejas(getApplication())
+        }
         pantalla = if (pantalla == regreso) Pantalla.Inicio else regreso
         regreso = Pantalla.Inicio
     }
@@ -821,16 +833,20 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     /** Dónde quedó la última copia, y si ya se mandó a algún lugar fuera del teléfono. */
     var copiaHecha by mutableStateOf(ajustes.getString("copia_uri", null)?.let(android.net.Uri::parse))
         private set
-    var copiaEnviada by mutableStateOf(ajustes.getBoolean("copia_enviada", false))
+    var copiaEnviada by mutableStateOf(ajustes.getBoolean("copia_confirmada", false))
         private set
     var ofrecerEnvio by mutableStateOf(false)
 
     fun enviarCopia(c: Context) {
         ofrecerEnvio = false
         val u = copiaHecha ?: return
-        copiaEnviada = true
-        ajustes.edit().putBoolean("copia_enviada", true).apply()
         compartir(c, u, "application/octet-stream")
+    }
+
+    /** Abrir el menú de enviar no prueba nada: solo la persona sabe si la copia llegó. */
+    fun confirmarCopia() {
+        copiaEnviada = true
+        ajustes.edit().putBoolean("copia_confirmada", true).apply()
     }
 
     /** Si la copia nunca salió del teléfono y además la borraron, esas fotos vuelven a estar sin copia. */
@@ -866,13 +882,15 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     }
 
     fun copiarCofre(contrasena: String) = enCofre("Creando la copia…") {
+        // Con la carpeta cerrada nadie ha demostrado ser el dueño.
+        check(escondidas != null) { "Abre la carpeta otra vez para hacer la copia" }
         val n = withContext(Dispatchers.IO) { cofre.exportar(contrasena) { trabajoCofre = it } }
         withContext(Dispatchers.IO) { conCopia = cofre.lista().mapTo(HashSet()) { it.clave } }
         fechaCopia = System.currentTimeMillis()
         copiaHecha = cofre.ultimaCopia
         copiaEnviada = false
         ajustes.edit().putStringSet("copia_claves", conCopia).putLong("copia_fecha", fechaCopia)
-            .putString("copia_uri", copiaHecha.toString()).putBoolean("copia_enviada", false).apply()
+            .putString("copia_uri", copiaHecha.toString()).putBoolean("copia_confirmada", false).apply()
         mensaje = "Copia de $n lista y comprobada"
         ofrecerEnvio = true
     }

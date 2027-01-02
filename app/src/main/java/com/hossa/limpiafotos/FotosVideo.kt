@@ -12,11 +12,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -183,7 +184,7 @@ private fun VideoListo(modelo: Modelo, uri: Uri, cerrar: () -> Unit) {
         return
     }
     Guardado(
-        "Video guardado", "Está en tu galería, en Movies/Iris. Las fotos originales no cambiaron.",
+        "Video guardado", "Está en tu galería, en el álbum Iris. Las fotos originales no cambiaron.",
         { compartiendo = true }, cerrar,
     ) {
         cerrar()
@@ -193,12 +194,29 @@ private fun VideoListo(modelo: Modelo, uri: Uri, cerrar: () -> Unit) {
 
 @Composable
 private fun Creando(k: Compresor) {
+    var cancelando by remember { mutableStateOf(false) }
+    if (cancelando) Cancelar({ cancelando = false }) { k.cancelar() }
     LinearProgressIndicator(progress = { k.avance }, modifier = Modifier.fillMaxWidth())
     Row(verticalAlignment = Alignment.CenterVertically) {
         Apagado("Creando ${(k.avance * 100).toInt()} % · puedes usar otras apps", Modifier.weight(1f))
-        TextButton(onClick = { k.cancelar() }) { Text("Cancelar") }
+        TextButton(onClick = { cancelando = true }) { Text("Cancelar") }
     }
 }
+
+/** Cancelar bota lo que va hecho: se pregunta una vez. */
+@Composable
+fun Cancelar(cerrar: () -> Unit, cancelar: () -> Unit) = AlertDialog(
+    onDismissRequest = cerrar,
+    title = { Text("¿Cancelar el video?") },
+    text = { Text("Se pierde lo que va hecho. Si solo quieres usar otra app, sal tranquilo: el video sigue.") },
+    confirmButton = {
+        TextButton(onClick = {
+            cerrar()
+            cancelar()
+        }, colors = textoRojo()) { Text("Cancelar video") }
+    },
+    dismissButton = { Button(onClick = cerrar) { Text("Seguir creando") } },
+)
 
 @Composable
 private fun Parte(titulo: String, contenido: @Composable ColumnScope.() -> Unit) = Column(
@@ -220,6 +238,7 @@ private fun Opcion(titulo: String, texto: String, si: Boolean, cambiar: (Boolean
     Switch(si, null)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ArmarVideo(
     modelo: Modelo, receta: Receta, dir: File, fotos: List<Medio>, ordenar: (List<Medio>) -> Unit, cambiarFotos: () -> Unit,
@@ -237,7 +256,8 @@ private fun ArmarVideo(
     var desde by receta::desde
     var trayendo by remember { mutableStateOf(false) }
     var cual by remember { mutableIntStateOf(0) }
-    var ahora by remember { mutableLongStateOf(0L) }
+    // Cambia en cada cuadro: solo lo lee la vista previa, para no rehacer toda la pantalla.
+    val reloj = remember { mutableLongStateOf(0L) }
     var andando by remember { mutableStateOf(false) }
     var sonido by remember { mutableStateOf<MediaPlayer?>(null) }
 
@@ -245,13 +265,15 @@ private fun ArmarVideo(
     val reparte = comoCancion && cancion != null
     val porFoto = if (reparte) Montaje.repartir(tramo * 1000, fotos.size) else (segundos * 1_000_000).toLong()
     val m = Montaje(fotos.size, porFoto, formato, acercar, fundir)
-    val momento = ahora.coerceIn(0, m.totalUs - 1)
 
-    BackHandler { if (k.creando) k.cancelar() else cambiarFotos() }
+    // Salir no cancela: el video sigue y avisa al terminar.
+    val volver = { if (k.creando) modelo.atras() else cambiarFotos() }
+    BackHandler(onBack = volver)
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { andando = false }
     // Cualquier cambio en los tiempos o en la canción detiene la vista previa.
     LaunchedEffect(m, desde, cancion, k.creando) { andando = false }
 
+    val pedirAvisos = avisosDeVideo()
     val elegirAudio = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         trayendo = true
@@ -275,37 +297,24 @@ private fun ArmarVideo(
             try {
                 MediaPlayer().apply {
                     setDataSource(x.archivo.path)
-                    prepare()
+                    setOnPreparedListener { sonido = it }
+                    setOnErrorListener { _, _, _ ->
+                        modelo.mensaje = "Esta canción no se puede oír aquí"
+                        true
+                    }
+                    prepareAsync()
                 }
             } catch (e: Exception) {
                 modelo.mensaje = "Esta canción no se puede oír aquí"
                 null
             }
         }
-        sonido = p
         onDispose {
             sonido = null
             p?.release()
         }
     }
 
-    // ---- Vista previa: solo las fotos que se ven ahora y la que sigue ----
-    val laminas = remember { mutableStateMapOf<Pair<Uri, FormatoVideo>, Lamina>() }
-    val q = m.en(momento)
-    val actual = (momento / m.porFotoUs).toInt()
-    val hacenFalta = listOf(q.a, q.b, actual, actual + 1).filter { it in fotos.indices }.distinct().map { fotos[it].uri to formato }
-    LaunchedEffect(hacenFalta) {
-        laminas.keys.toList().filter { it !in hacenFalta }.forEach { laminas.remove(it) }
-        for (x in hacenFalta) if (x !in laminas) {
-            try {
-                laminas[x] = withContext(Dispatchers.IO) { Lamina.abrir(c, x.first, formato.ancho * 2 / 3, formato.alto * 2 / 3) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                modelo.mensaje = "No pude abrir una de las fotos"
-            }
-        }
-    }
     LaunchedEffect(andando) {
         val p = sonido
         if (!andando) {
@@ -316,7 +325,7 @@ private fun ArmarVideo(
             }
             return@LaunchedEffect
         }
-        val inicio = if (momento >= m.totalUs - 50_000) 0L else momento
+        val inicio = reloj.longValue.let { if (it >= m.totalUs - 50_000) 0L else it }
         val dura = cancion?.duraMs ?: 0L
         fun sonar(ms: Long) = try {
             p?.seekTo(Montaje.enCancion(ms, desde, dura), MediaPlayer.SEEK_CLOSEST)
@@ -333,11 +342,11 @@ private fun ArmarVideo(
                 inicio + (n - cero) / 1000
             }
             if (t >= m.totalUs) {
-                ahora = 0
+                reloj.longValue = 0
                 andando = false
                 break
             }
-            ahora = t
+            reloj.longValue = t
             if (p != null) try {
                 val v = Montaje.volumen(t, m.totalUs)
                 p.setVolume(v, v)
@@ -359,13 +368,14 @@ private fun ArmarVideo(
     }
 
     Marco(
-        "Fotos a video", { if (!k.creando) cambiarFotos() },
+        "Fotos a video", volver,
         abajo = {
             Column(Modifier.fillMaxWidth().veloAbajo().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 12.dp)) {
                 if (k.creando) Creando(k)
                 else Button(
                     onClick = {
                         andando = false
+                        pedirAvisos()
                         k.crearVideo(m, fotos.map { it.uri }, titulo.trim(), cancion?.archivo, desde)
                     },
                     modifier = Modifier.fillMaxWidth(), enabled = fotos.size >= 2 && !trayendo,
@@ -376,44 +386,7 @@ private fun ArmarVideo(
         BoxWithConstraints(Modifier.fillMaxSize().padding(relleno.soloArriba()).imePadding()) {
             val altoVista = maxHeight * .40f
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().height(altoVista).padding(horizontal = 16.dp), Alignment.Center) {
-                    val p = formato.ancho / formato.alto.toFloat()
-                    BoxWithConstraints(contentAlignment = Alignment.Center) {
-                        Canvas(
-                            Modifier.aspectRatio(p, maxWidth / maxHeight > p).clip(RoundedCornerShape(18.dp))
-                                .clickable(enabled = !k.creando) { andando = !andando }
-                                .semantics { contentDescription = "Vista previa del video" },
-                        ) {
-                            drawIntoCanvas {
-                                it.nativeCanvas.save()
-                                it.nativeCanvas.clipRect(0f, 0f, size.width, size.height)
-                                pintarCuadro(
-                                    it.nativeCanvas, size.width, size.height, q, laminas[fotos[q.a].uri to formato],
-                                    if (q.b >= 0) laminas[fotos[q.b].uri to formato] else null, titulo.trim(),
-                                )
-                                it.nativeCanvas.restore()
-                            }
-                        }
-                    }
-                }
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                    Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
-                ) {
-                    BotonIcono(
-                        if (andando) Iconos.pausa else Iconos.reproducir, if (andando) "Pausar" else "Ver con sonido",
-                        { andando = !andando }, enabled = !k.creando,
-                    )
-                    Slider(
-                        momento / m.totalUs.toFloat(),
-                        {
-                            andando = false
-                            ahora = (it * m.totalUs).toLong()
-                        },
-                        Modifier.weight(1f), descripcion = "Momento del video",
-                    )
-                    LetraContenida { Text("${Montaje.reloj(momento / 1000)} / ${Montaje.reloj(m.totalUs / 1000)}", maxLines = 1) }
-                }
+                Vista(modelo, m, fotos, titulo.trim(), reloj, andando, !k.creando, altoVista) { andando = it }
                 // Mientras se crea no se cambia nada: el video sale como estaba al tocar el botón.
                 if (!k.creando) Column(
                     Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp),
@@ -423,7 +396,7 @@ private fun ArmarVideo(
                         cual = it
                         andando = false
                         // Justo después del paso, para verla sola.
-                        ahora = it * m.porFotoUs + m.porFotoUs / 2
+                        reloj.longValue = it * m.porFotoUs + m.porFotoUs / 2
                     }, ::mover, { i ->
                         ordenar(fotos.filterIndexed { j, _ -> j != i })
                         cual = max(0, i - 1)
@@ -466,7 +439,7 @@ private fun ArmarVideo(
                         }
                     }
                     Parte("Ritmo") {
-                        if (cancion != null) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                        if (cancion != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(!reparte, { comoCancion = false }, { Text("Segundos por foto") })
                             FilterChip(reparte, { comoCancion = true }, { Text("Como la canción") })
                         }
@@ -479,7 +452,7 @@ private fun ArmarVideo(
                         ) else if (tramo * 1000 > Montaje.MAXIMO_TOTAL_US) Apagado("El video llega hasta 15 minutos.")
                     }
                     Parte("Formato") {
-                        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FormatoVideo.entries.forEach { f -> FilterChip(formato == f, { formato = f }, { Text(f.texto) }) }
                         }
                     }
@@ -490,7 +463,7 @@ private fun ArmarVideo(
                     Parte("Título") {
                         OutlinedTextField(
                             titulo, { titulo = it.take(80) }, Modifier.fillMaxWidth(),
-                            placeholder = { Text("Opcional, sobre la primera foto") }, maxLines = 2,
+                            placeholder = { Text("Opcional, sobre la primera foto") }, maxLines = 2, shape = RoundedCornerShape(18.dp),
                         )
                     }
                     Spacer(Modifier.height(relleno.calculateBottomPadding() + 16.dp))
@@ -536,6 +509,88 @@ private fun OrdenFotos(
         BotonIcono(Iconos.basura, "Quitar del video la foto ${cual + 1}", { quitar(cual) }, enabled = fotos.size > 2)
         Box(Modifier.weight(1f), Alignment.CenterEnd) {
             TextButton(onClick = agregar) { LetraContenida { Text("Cambiar fotos", maxLines = 1) } }
+        }
+    }
+}
+
+/** Las fotos andando, con su control de tiempo. Aparte, porque se redibuja en cada cuadro. */
+@Composable
+private fun Vista(
+    modelo: Modelo, m: Montaje, fotos: List<Medio>, titulo: String, reloj: androidx.compose.runtime.MutableLongState,
+    andando: Boolean, activa: Boolean, altoVista: androidx.compose.ui.unit.Dp, andar: (Boolean) -> Unit,
+) {
+    val c = LocalContext.current
+    val momento = reloj.longValue.coerceIn(0, m.totalUs - 1)
+    // ---- Vista previa: solo las fotos que se ven ahora y la que sigue ----
+    val laminas = remember { mutableStateMapOf<Pair<Uri, FormatoVideo>, Lamina>() }
+    val q = m.en(momento)
+    val actual = (momento / m.porFotoUs).toInt()
+    val hacenFalta = listOf(q.a, q.b, actual, actual + 1).filter { it in fotos.indices }.distinct().map { fotos[it].uri to m.formato }
+    LaunchedEffect(hacenFalta) {
+        laminas.keys.toList().filter { it !in hacenFalta }.forEach { laminas.remove(it) }
+        for (x in hacenFalta) if (x !in laminas) {
+            try {
+                laminas[x] = withContext(Dispatchers.IO) { Lamina.abrir(c, x.first, m.formato.ancho * 2 / 3, m.formato.alto * 2 / 3) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                modelo.mensaje = "No pude abrir una de las fotos"
+            }
+        }
+    }
+    Box(Modifier.fillMaxWidth().height(altoVista).padding(horizontal = 16.dp), Alignment.Center) {
+        val p = m.formato.ancho / m.formato.alto.toFloat()
+        BoxWithConstraints(contentAlignment = Alignment.Center) {
+            Canvas(
+                Modifier.aspectRatio(p, maxWidth / maxHeight > p).clip(RoundedCornerShape(18.dp))
+                    .clickable(enabled = activa) { andar(!andando) }
+                    .semantics { contentDescription = "Vista previa del video" },
+            ) {
+                drawIntoCanvas {
+                    it.nativeCanvas.save()
+                    it.nativeCanvas.clipRect(0f, 0f, size.width, size.height)
+                    pintarCuadro(
+                        it.nativeCanvas, size.width, size.height, q, laminas[fotos[q.a].uri to m.formato],
+                        if (q.b >= 0) laminas[fotos[q.b].uri to m.formato] else null, titulo,
+                    )
+                    it.nativeCanvas.restore()
+                }
+            }
+        }
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+    ) {
+        BotonIcono(
+            if (andando) Iconos.pausa else Iconos.reproducir, if (andando) "Pausar" else "Ver con sonido",
+            { andar(!andando) }, enabled = activa,
+        )
+        Slider(
+            momento / m.totalUs.toFloat(),
+            {
+                andar(false)
+                reloj.longValue = (it * m.totalUs).toLong()
+            },
+            Modifier.weight(1f), descripcion = "Momento del video",
+        )
+        LetraContenida { Text("${Montaje.reloj(momento / 1000)} / ${Montaje.reloj(m.totalUs / 1000)}", maxLines = 1) }
+    }
+}
+
+/** Pide permiso para avisar cuando un video termina. Una sola vez, y el video se hace igual si dicen que no. */
+@Composable
+fun avisosDeVideo(): () -> Unit {
+    val c = LocalContext.current
+    val pedir = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    return {
+        val a = c.getSharedPreferences("limpia", 0)
+        val p = android.Manifest.permission.POST_NOTIFICATIONS
+        if (android.os.Build.VERSION.SDK_INT >= 33 && !a.getBoolean("pidio_avisos", false) &&
+            c.checkSelfPermission(p) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            a.edit().putBoolean("pidio_avisos", true).apply()
+            pedir.launch(p)
         }
     }
 }

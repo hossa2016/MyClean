@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
             kotlin.concurrent.thread { SinUbicacion.limpiarViejas(applicationContext) }
             java.io.File(cacheDir, "paginas").deleteRecursively()
             if (!modelo.compresor.trabajando) {
-                java.io.File(cacheDir, "comprimiendo.mp4").delete()
+                modelo.interrumpido = modelo.compresor.interrumpido()
                 java.io.File(cacheDir, "musica").deleteRecursively()
             }
         }

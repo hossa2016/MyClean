@@ -45,7 +45,8 @@ class Lamina(val foto: Bitmap, val fondo: Bitmap) {
                 d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 d.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
             }
-            val foto = if (cruda.config == Bitmap.Config.ARGB_8888) cruda else cruda.copy(Bitmap.Config.ARGB_8888, false)
+            val lisa = Taller.sobreBlanco(cruda)
+            val foto = if (lisa.config == Bitmap.Config.ARGB_8888) lisa else lisa.copy(Bitmap.Config.ARGB_8888, false)
             return Lamina(foto, borrosa(foto, w, h))
         }
 

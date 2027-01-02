@@ -3,6 +3,8 @@ package com.hossa.limpiafotos
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.selectable
 import android.content.ClipData
@@ -115,27 +117,35 @@ fun ElegirVarias(
                 Button(
                     onClick = { listo(elegidas) },
                     modifier = Modifier.fillMaxWidth().veloAbajo().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 28.dp, bottom = 16.dp),
-                ) { Text("$boton (${elegidas.size})") }
+                ) { Text("$boton (${elegidas.size}${if (maximo < 200) " de $maximo" else ""})") }
             }
         },
     ) { relleno ->
         if (lista.isEmpty()) Vacio(relleno, "No hay nada para elegir")
         else Column(Modifier.fillMaxSize().padding(relleno.soloArriba())) {
             Apagado(ayuda, Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
+            val (vistas, albumes) = porAlbum(lista)
+            albumes()
             LazyVerticalGrid(
                 GridCells.Adaptive(110.dp),
                 contentPadding = relleno.alFondo(6.dp, 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                items(lista, key = { it.id }) { m ->
+                items(vistas, key = { it.id }) { m ->
                     val lugar = elegidas.indexOfFirst { it.id == m.id }
                     val forma = RoundedCornerShape(14.dp)
                     Box(
                         Modifier.aspectRatio(1f).clip(forma).background(MaterialTheme.colorScheme.surfaceVariant)
                             .clickable {
                                 elegidas = if (lugar >= 0) elegidas.filter { it.id != m.id }
-                                else if (elegidas.size < maximo) elegidas + m else elegidas
+                                else if (elegidas.size < maximo) elegidas + m else elegidas.also {
+                                    Avisos.mostrar("Ya elegiste $maximo, que es el máximo. Quita una para poner otra")
+                                }
+                            }
+                            .semantics(mergeDescendants = true) {
+                                selected = lugar >= 0
+                                stateDescription = if (lugar >= 0) "Elegida, ${lugar + 1} de ${elegidas.size}" else "Sin elegir"
                             }
                             .then(
                                 if (lugar >= 0) Modifier.border(3.dp, MaterialTheme.colorScheme.primary, forma) else Modifier,
@@ -469,7 +479,7 @@ internal suspend fun crearPdf(
             fotos.forEachIndexed { i, abrirFoto ->
                 avisar(i + 1)
                 var b = try {
-                    abrirFoto()
+                    Taller.sobreBlanco(abrirFoto())
                 } catch (e: Exception) {
                     throw IllegalStateException("No pude abrir la página ${i + 1}")
                 }
@@ -546,5 +556,5 @@ fun FotosAPdf(modelo: Modelo) {
     if (lista == null) {
         Marco("Fotos a PDF", volver) { }
         Trabajando("Foto $cual de ${elegidas.size}…", volver)
-    } else Armar(modelo, "Fotos", dir, lista, false, if (recibidas.isEmpty()) "Elegir otras fotos" else null, volver, { paginas = it }, modelo::atras)
+    } else Armar(modelo, "Fotos", dir, lista, remember { OpcionesPdf("Fotos", false) }, if (recibidas.isEmpty()) "Elegir otras fotos" else null, volver, { paginas = it }, modelo::atras)
 }

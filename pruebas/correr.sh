@@ -23,7 +23,7 @@ adb shell settings put system font_scale 1.6
 adb shell settings put global animator_duration_scale 1
 sleep 3
 adb logcat -c
-adb shell am instrument -w $PK.test/androidx.test.runner.AndroidJUnitRunner | tee salida/resultado.txt
+adb shell am instrument -w ${SOLO:+-e solo "$SOLO"} $PK.test/androidx.test.runner.AndroidJUnitRunner | tee salida/resultado.txt
 adb pull /sdcard/Android/data/$PK/files/capturas/. salida/ || true
 adb shell "ls -l /sdcard/DCIM/Camera/ | grep editada" > salida/editada.txt
 for f in $(adb shell "ls /sdcard/DCIM/Camera/ | grep editada" | tr -d "\r"); do adb pull "/sdcard/DCIM/Camera/$f" salida/final_editada.jpg; done
@@ -43,6 +43,8 @@ adb shell run-as $PK cat files/huellas.txt > salida/huellas.txt
 adb shell content query --uri content://media/external/images/media --projection _id:_display_name > salida/ids.txt
 adb shell content query --uri content://media/external/video/media --projection _display_name:_size:width:height:duration:datetaken > salida/videos.txt
 adb logcat -d '*:E' | grep -A25 -E "FATAL|$PK" | tail -150 > salida/errores.txt
+
+if [ -n "$SOLO" ]; then : > salida/errores_final.txt; echo "#### FALLOS"; cat salida/fallos.txt; cat salida/privada.txt; exit 0; fi
 
 # ---- La versión final, instalada encima: debe conservar la carpeta privada y no fallar al estar reducida.
 adb logcat -c
