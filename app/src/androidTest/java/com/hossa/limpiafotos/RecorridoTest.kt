@@ -270,8 +270,8 @@ frescos()
             foto("83_pdf_listo")
             tocar("Listo")
         }
-        paso("fotos a video: motor") { motorVideo() }
-        paso("fotos a video: pantalla") { pantallaVideo() }
+        paso("video motor") { motorVideo() }
+        paso("video pantalla") { pantallaVideo() }
         paso("cortar") {
             ir(Pantalla.Cortar)
             for (intento in 1..5) try {

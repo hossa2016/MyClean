@@ -52,4 +52,5 @@ adb shell appops set $PK GET_USAGE_STATS allow
 python3 pruebas/final.py 2>&1 | tee -a salida/final.txt
 adb shell run-as $PK ls 2>&1 | head -2 | tee -a salida/final.txt
 adb logcat -d '*:E' | grep -A25 -E "FATAL" | tail -80 > salida/errores_final.txt
+set +x; echo "#### FALLOS"; cat salida/fallos.txt; echo; echo "#### NOTAS"; cat salida/privada.txt salida/videos_fotos.txt; echo "#### FIN"
 true
