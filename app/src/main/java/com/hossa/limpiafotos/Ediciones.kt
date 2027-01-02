@@ -38,7 +38,9 @@ object FormatoEdicion {
     fun leer(b: ByteArray): EdicionGuardada? = try {
         DataInputStream(GZIPInputStream(ByteArrayInputStream(b))).use { s ->
             if (s.readInt() != VERSION) null
-            else EdicionGuardada(s.readUTF(), s.readLong(), s.readUTF(), s.readUTF(), s.readLong(), edicion(s)).takeIf { s.readInt() == VERSION }
+            else EdicionGuardada(s.readUTF(), s.readLong(), s.readUTF(), s.readUTF(), s.readLong(), edicion(s))
+                // Llegar hasta el final hace que GZIP compruebe la suma.
+                .takeIf { s.readInt() == VERSION && s.read() == -1 }
         }
     } catch (e: Exception) {
         null

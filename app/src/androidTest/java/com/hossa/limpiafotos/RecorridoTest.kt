@@ -398,10 +398,12 @@ frescos()
                 val e = Edicion(caras = derechas, retrato = Retrato(.7f, .7f, .3f, .6f, .7f, .4f))
                 val t0 = System.nanoTime()
                 guardar("M1_retrato", Taller(b).aplicar(e))
+                val azul = File(c.cacheDir, "azul.png")
+                azul.outputStream().use { Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }.compress(Bitmap.CompressFormat.PNG, 100, it) }
                 for (modo in ModoFondo.entries.drop(1)) guardar(
                     "M2_${modo.name}",
-                    Taller(b).aplicar(
-                        e.copy(fondo = Fondo(modo, .6f, 0xFF3ECF8E.toInt(), FotoFondo { Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) } }, m)),
+                    Taller(b, c = c).aplicar(
+                        e.copy(fondo = Fondo(modo, .6f, 0xFF3ECF8E.toInt(), FotoFondo(android.net.Uri.fromFile(azul).toString()), m)),
                     ),
                 )
                 // La misma edición en la vista previa y en la copia grande.

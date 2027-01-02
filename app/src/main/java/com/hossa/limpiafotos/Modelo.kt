@@ -61,9 +61,14 @@ class Modelo(app: Application) : AndroidViewModel(app) {
     private suspend fun mirarEdiciones() {
         if (borradorVisto || medios.isEmpty()) return
         borradorVisto = true
-        val vivos = medios.mapTo(HashSet()) { it.id }
+        // Las de la papelera se pueden restaurar. Con acceso a unas pocas fotos no se sabe cuáles existen.
+        val vivos = (medios + papelera).mapTo(HashSet()) { it.id }
+        val verTodo = getApplication<Application>().let { a ->
+            (if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_IMAGES else android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                .let { a.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+        }
         val g = withContext(Dispatchers.IO) {
-            Ediciones.podar(getApplication(), vivos)
+            if (verTodo) Ediciones.podar(getApplication(), vivos)
             Ediciones.leerBorrador(getApplication())
         } ?: return
         val m = originalDe(g)
